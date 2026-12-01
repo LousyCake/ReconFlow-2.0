@@ -30,7 +30,7 @@ describe("redaction", () => {
   it.each([
     ["DB_PASSWORD=hunter2", "DB_PASSWORD=[REDACTED]"],
     ["export API_TOKEN = abc", "export API_TOKEN = [REDACTED]"],
-    ["key AKIAABCDEFGHIJKLMNOP end", "key AKIA**************** end"],
+    ["key AKIAABCDEFGHIJKLMNOP end", "key AKIA**************** end"], // gitleaks:allow (fake key for redaction test)
     ["postgres://user:s3cret@db:5432/app", "postgres://user:[REDACTED]@db:5432/app"],
     ["tok ghp_aaaaaaaaaaaaaaaaaaaaaaaa", "tok ghp_[REDACTED]"],
   ])("redacts %j", (input, expected) => {
@@ -38,7 +38,7 @@ describe("redaction", () => {
   });
 
   it("redacts JWTs and private keys", () => {
-    const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.c2lnbmF0dXJlLXZhbHVl";
+    const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.c2lnbmF0dXJlLXZhbHVl"; // gitleaks:allow (fake JWT)
     expect(redactSecrets(`Bearer ${jwt}`)).toBe("Bearer [REDACTED_JWT]");
     expect(redactSecrets("-----BEGIN RSA PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY-----")).toBe("[REDACTED_PRIVATE_KEY]");
   });

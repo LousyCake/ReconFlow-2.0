@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
@@ -21,7 +21,9 @@ export interface DbHandle {
   close: () => Promise<void>;
 }
 
-const MIGRATIONS = resolve(dirname(fileURLToPath(import.meta.url)), "../migrations");
+const here = dirname(fileURLToPath(import.meta.url));
+// Source layout: packages/db/src -> ../migrations. Bundled server: dist/migrations.
+const MIGRATIONS = [resolve(here, "../migrations"), resolve(here, "migrations")].find((p) => existsSync(p)) ?? resolve(here, "../migrations");
 
 /**
  * Connect and run migrations.

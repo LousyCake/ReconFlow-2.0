@@ -1,60 +1,105 @@
 # ReconFlow
 
-Local-first attack surface intelligence for **authorized** security assessments.
+**Local-first attack surface intelligence for authorized security assessments.**
 
-> **Status: pre-alpha (v0.1).** ReconFlow 2.0 is being rebuilt from scratch as a
-> self-hosted application. Today only the security core (target validation, scope
-> enforcement and an SSRF-hardened HTTP client) is implemented and tested. There is no
-> UI, API or scanner yet. This README only describes what exists.
+ReconFlow discovers the internet-facing assets of domains you are authorized to assess,
+inventories them over time, and reports evidence-backed exposures: misconfigured HTTP
+services, exposed sensitive files, TLS problems, risky open ports and weak email
+authentication. It runs entirely on your machine: no paid APIs, no cloud services, no telemetry.
 
-## Why a rebuild
+> Status: **v0.1, pre-release.** Built and tested on Windows 11 (Node 22/24). Docker Compose
+> deployment is provided and built in CI; see [Known limitations](#known-limitations).
 
-ReconFlow v1 was a hosted prototype (React + Convex, SecurityTrails/Shodan APIs). A review
-found missing authorization, SSRF via unvalidated targets, API keys persisted in job
-arguments and a hardcoded third-party credential. v2 is designed around those lessons:
+## Features
 
-- Runs locally with Docker Compose; no paid APIs or cloud services required
-- Every outbound request goes through a scope- and SSRF-enforcing network guard
-- Services bind to `127.0.0.1` by default; no telemetry
-
-## What works today
-
-`@reconflow/core`, the module every future scanner must use for network access:
-
-| Component | Purpose |
+| Area | What it does |
 |---|---|
-| `parseDomain` | Normalizes operator input; rejects URLs, IP literals, numeric/hex host tricks, special-use TLDs |
-| `normalizeScope` / `isHostInScope` | Root domains + exclusions + allowed ports + optional lab CIDRs |
-| `checkAddress` | IANA special-purpose range policy, incl. IPv4 embedded in IPv6 (mapped, NAT64, 6to4) |
-| `resolveAndValidate` | Rejects a host if **any** resolved address is disallowed |
-| `safeFetch` | Pinned-IP connections (DNS rebinding defense), re-validated redirects, body cap, timeouts |
+| **Discovery** | Certificate Transparency (crt.sh), DNS wordlist, wildcard-DNS detection, CNAME following, A/AAAA/CNAME/MX/NS/TXT records, asset relationships |
+| **Exposure checks** | Security headers, cookie flags, HTTPâ†’HTTPS redirect, verbose error pages, and sensitive-file checks (`.git`, `.env`, SQL dumps, backups, phpinfo, actuator, server-status) that require **content signatures**, not just HTTP 200 |
+| **TLS** | Expiry, chain trust, hostname match, key size, TLS 1.0/1.1 acceptance |
+| **Ports** | Opt-in TCP connect scan with passive banner identification (no payloads) |
+| **Email** | SPF and DMARC posture |
+| **Fingerprinting** | ~30 evidence-based rules (server headers, cookies, markup) with confidence and the observed evidence |
+| **Findings** | Severity + confidence, redacted evidence, remediation, dedupe across scans, auto-resolve when fixed, reopen on regression, triage with mandatory justification |
+| **Scans** | Postgres-backed job queue, live progress, cancel, re-run, crash recovery, duplicate-scan prevention, scan-to-scan diff |
+| **Reports** | PDF, JSON and CSV with scope, authorization statement, methodology, findings, assets and limitations |
+| **Security** | Scope enforcement, SSRF guard with DNS-rebinding protection, scrypt passwords, CSRF tokens, strict CSP, rate limiting, audit log, localhost-only binding |
 
-See [docs/threat-model.md](docs/threat-model.md) for the threats each control addresses.
+## Quick start
 
-## Development
+### Option A: native (no Docker)
 
-Requirements: Node.js 22.12+ (Docker will be required once services are added).
+Requires Node.js 22.12+. Uses an embedded PostgreSQL (PGlite) stored in `apps/server/data`.
 
 ```bash
-npm install
-npm run check      # typecheck + tests
+npm ci
+npm run build      # builds the web UI (served automatically by the API server)
+npm run dev        # API + worker on 127.0.0.1:8787
 ```
 
-The tests start a local HTTP server and simulate DNS rebinding, redirect chains to cloud
-metadata, encoded IP literals and scope-confusion hostnames.
+Open http://127.0.0.1:8787 and create the operator account.
 
-## Roadmap
+For UI development with hot reload run `npm run dev` and `npm run dev:web` together, then open http://127.0.0.1:5173.
 
-1. API + PostgreSQL + job queue (Docker Compose, localhost-only)
-2. DNS asset discovery (A/AAAA/CNAME/MX/NS/TXT, wildcard detection)
-3. HTTP/TLS exposure checks with catch-all-response detection
-4. Findings model with severity, confidence, evidence and remediation
-5. Web dashboard and reports (JSON/CSV/PDF)
+### Option B: Docker Compose (PostgreSQL)
+
+```bash
+cp .env.example .env                # set POSTGRES_PASSWORD
+docker compose up -d --build
+```
+
+Open http://127.0.0.1:8787. The database has no published port and sits on an internal network.
+
+## How it works
+
+```mermaid
+flowchart LR
+  UI[React UI] -->|cookie session + CSRF| API[Fastify API]
+  API --> DB[(PostgreSQL)]
+  API -->|enqueue| Q[(jobs table)]
+  W[Scan worker] -->|claim: FOR UPDATE SKIP LOCKED| Q
+  W --> G{{"@reconflow/core\nscope + SSRF guard"}}
+  G -->|DNS| R[Resolvers / crt.sh]
+  G -->|HTTP / TLS / TCP| T[Authorized targets]
+  W -->|assets, findings| DB
+```
+
+Every outbound connection goes through `@reconflow/core`. It validates the host against the
+scope, resolves it, rejects the host if **any** address is private, loopback, link-local,
+metadata or reserved, connects to the **already-validated IP** so there is no second DNS
+lookup to rebind, and re-validates every redirect hop.
+
+More detail: [architecture](docs/architecture.md) Â· [threat model](docs/threat-model.md) Â·
+[risk model](docs/risk-model.md) Â· [operations](docs/operations.md) Â· [responsible use](docs/responsible-use.md)
+
+## Testing
+
+```bash
+npm run check        # typecheck all packages + 228 tests
+```
+
+The tests run against real servers and a real PostgreSQL engine (in-memory PGlite), not mocks of the database:
+
+- **SSRF:** encoded IPs, IPv4 embedded in IPv6, redirects to cloud metadata, DNS rebinding (verified by resolver call counts and pinned connections), out-of-scope hosts, blocked ports and schemes
+- **Auth:** bypass attempts, forged sessions, CSRF, cross-origin requests, cross-user access to scopes, scans and findings, rate limiting
+- **Scanning:** catch-all false positives, wildcard DNS, `.env` values never persisted, dedupe, auto-resolve, regression reopening
+- **Jobs:** duplicate prevention, cancellation, crash recovery via expired leases, retry exhaustion
+- **Reports:** CSV formula injection; JSON, CSV and PDF exports contain no secrets
+- **UI:** every page renders API data; filters, triage, scope authorization and scan creation send correct requests
+
+## Known limitations
+
+- Single operator account today (the schema and authorization checks are already per-owner).
+- No authenticated scanning, crawling, vulnerability-version matching or exploitation, by design.
+- Port scanning is TCP connect only, with passive banners.
+- The Docker image is built and smoke-tested in CI; the development machine did not have Docker available.
+- Passive discovery depends on crt.sh availability; failures are reported, not hidden.
 
 ## Responsible use
 
-Only scan assets you own or are explicitly authorized in writing to assess. ReconFlow
-enforces a declared scope, but **you** are responsible for that scope being legitimate.
+Only scan assets you own or are explicitly authorized in writing to assess. Each scope
+requires an authorization statement that is stored with every report. ReconFlow enforces
+the declared scope technically, but **you** are responsible for that scope being legitimate.
 
 ## License
 

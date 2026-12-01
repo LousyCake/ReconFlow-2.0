@@ -34,7 +34,7 @@ describe("authentication", () => {
   });
 
   it("issues HttpOnly SameSite=Strict session cookies and never returns password hashes", async () => {
-    const res = await t.app.inject({ method: "POST", url: "/api/auth/login", payload: { username: "alice", password: "orchid-velvet-harbor-91" } });
+    const res = await t.app.inject({ method: "POST", url: "/api/auth/login", payload: { username: "alice", password: "orchid-velvet-harbor-91" } }); // gitleaks:allow (test-only password)
     const c = res.cookies.find((x) => x.name === "rf_session")!;
     expect(c.httpOnly).toBe(true);
     expect(c.sameSite).toBe("Strict");

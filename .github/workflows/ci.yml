@@ -27,8 +27,30 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npm test
+      - name: Build web and server bundles
+        run: npm run build -w @reconflow/web && npm run build -w @reconflow/server
       - name: Dependency audit (production deps)
         run: npm audit --omit=dev --audit-level=high
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate compose file
+        run: POSTGRES_PASSWORD=ci-only docker compose config --quiet
+      - name: Build image
+        run: docker build -t reconflow:ci .
+      - name: Smoke test (embedded database)
+        run: |
+          docker run -d --name rf -p 127.0.0.1:8787:8787 -e RECONFLOW_HOST=0.0.0.0 -e RECONFLOW_ALLOW_REMOTE=true \
+            --read-only --tmpfs /tmp --tmpfs /data:uid=1000,gid=1000 --cap-drop ALL reconflow:ci
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8787/api/health && break; sleep 2; done
+          curl -fsS http://127.0.0.1:8787/api/auth/status | grep -q setupRequired
+          curl -fsS http://127.0.0.1:8787/ | grep -q 'id="root"'
+          docker rm -f rf
 
   secrets:
     runs-on: ubuntu-latest

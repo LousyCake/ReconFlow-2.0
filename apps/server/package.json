@@ -15,6 +15,10 @@
                      },
     "scripts":  {
                     "dev":  "tsx watch src/main.ts",
-                    "start":  "tsx src/main.ts"
+                    "start":  "tsx src/main.ts",
+                    "build":  "node build.mjs",
+                    "start:prod":  "node --enable-source-maps dist/server.mjs",
+                    "backup":  "tsx src/cli/backup.ts backup",
+                    "restore":  "tsx src/cli/backup.ts restore"
                 }
 }

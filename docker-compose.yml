@@ -1,0 +1,65 @@
+# ReconFlow: local deployment.
+#   cp .env.example .env   # then set POSTGRES_PASSWORD
+#   docker compose up -d --build
+#   open http://127.0.0.1:8787
+#
+# Only the app port is published, and only on the host's loopback interface.
+# The database is on an internal network with no internet access and no published port.
+
+name: reconflow
+
+services:
+  db:
+    image: postgres:17.6-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: reconflow
+      POSTGRES_USER: reconflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reconflow -d reconflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 200
+
+  app:
+    build: .
+    image: reconflow:local
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://reconflow:${POSTGRES_PASSWORD}@db:5432/reconflow
+      # Inside the container the server must listen on all container interfaces so the
+      # published port works; exposure is limited by the 127.0.0.1 binding below.
+      RECONFLOW_HOST: 0.0.0.0
+      RECONFLOW_ALLOW_REMOTE: "true"
+      RECONFLOW_SECURE_COOKIES: "false"
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports:
+      - "127.0.0.1:${RECONFLOW_PORT:-8787}:8787"
+    networks: [backend, egress]
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    cpus: 2.0
+    pids_limit: 256
+
+networks:
+  backend:
+    internal: true
+  egress: {}
+
+volumes:
+  db-data: {}

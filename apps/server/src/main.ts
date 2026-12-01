@@ -2,9 +2,20 @@ import { resolve } from "node:path";
 import { openDatabase } from "@reconflow/db";
 import { buildApp, type AppContext } from "./app.js";
 import { loadConfig } from "./config.js";
+import { acquireDataLock } from "./lock.js";
 import { ScanWorker } from "./worker.js";
 
 const cfg = loadConfig();
+let releaseLock: () => void = () => undefined;
+if (!cfg.DATABASE_URL) {
+  try {
+    releaseLock = acquireDataLock(resolve(cfg.RECONFLOW_DATA_DIR), "server");
+  } catch (err) {
+    console.error(`ReconFlow cannot start: ${(err as Error).message}`);
+    process.exit(1);
+  }
+}
+process.on("exit", releaseLock);
 const handle = await openDatabase(
   cfg.DATABASE_URL ? { databaseUrl: cfg.DATABASE_URL } : { dataDir: resolve(cfg.RECONFLOW_DATA_DIR, "pglite") },
 );
