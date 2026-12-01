@@ -75,7 +75,7 @@ More detail: [architecture](docs/architecture.md) Â· [threat model](docs/threa
 ## Testing
 
 ```bash
-npm run check        # typecheck all packages + 228 tests
+npm run check        # typecheck all packages + 232 tests
 ```
 
 The tests run against real servers and a real PostgreSQL engine (in-memory PGlite), not mocks of the database:

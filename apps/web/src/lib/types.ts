@@ -5,6 +5,7 @@ export type FindingStatus = "open" | "accepted_risk" | "false_positive" | "resol
 export type AssetStatus = "discovered" | "resolved" | "verified" | "inferred";
 
 export const SEVERITIES: Severity[] = ["critical", "high", "medium", "low", "info"];
+export const emptySeverityCounts = (): Record<Severity, number> => ({ critical: 0, high: 0, medium: 0, low: 0, info: 0 });
 
 export interface Modules {
   passive: boolean;
@@ -47,7 +48,8 @@ export interface ScanStats {
 export interface Scan {
   id: string;
   scopeId: string;
-  scopeName?: string;
+  scopeName?: string | null;
+  scopeDomains?: string[];
   status: ScanStatus;
   config: { modules: Modules; ports: number[]; concurrency: number; timeoutMs: number; maxHosts: number };
   progress: number;
@@ -99,6 +101,29 @@ export interface Technology {
   evidence: string;
 }
 
+export interface Certificate {
+  subject: string;
+  issuer: string;
+  sans: string[];
+  validFrom: string;
+  validTo: string;
+  trusted: boolean;
+  trustError?: string;
+  hostnameMatches: boolean;
+  protocol: string | null;
+  keyType?: string;
+  keyBits?: number;
+  fingerprint256: string;
+}
+
+export interface HttpEndpoint {
+  url: string;
+  finalUrl: string;
+  status: number;
+  title?: string;
+  server?: string;
+}
+
 export interface Asset {
   id: string;
   scopeId: string;
@@ -111,27 +136,9 @@ export interface Asset {
     addresses?: string[];
     blockedAddresses?: string[];
     relations?: { type: string; target: string }[];
-    http?: {
-      https: { url: string; finalUrl: string; status: number; title?: string; server?: string } | null;
-      http: { url: string; finalUrl: string; status: number; title?: string; server?: string } | null;
-      catchAll?: boolean;
-      certificateInvalid?: boolean;
-    };
+    http?: { https: HttpEndpoint | null; http: HttpEndpoint | null; catchAll?: boolean; certificateInvalid?: boolean };
     technologies?: Technology[];
-    certificate?: {
-      subject: string;
-      issuer: string;
-      sans: string[];
-      validFrom: string;
-      validTo: string;
-      trusted: boolean;
-      trustError?: string;
-      hostnameMatches: boolean;
-      protocol: string | null;
-      keyType?: string;
-      keyBits?: number;
-      fingerprint256: string;
-    };
+    certificate?: Certificate;
     legacyProtocols?: string[];
     port?: number;
     service?: string;
@@ -153,6 +160,18 @@ export interface Overview {
   recentScans: { id: string; status: ScanStatus; progress: number; stage: string; createdAt: string; finishedAt: string | null; stats: ScanStats; scopeName: string }[];
   topFindings: { id: string; title: string; severity: Severity; asset: string; lastSeen: string; confidence: Confidence }[];
   trend: ({ scanId: string; finishedAt: string } & ScanStats)[];
+}
+
+export interface Intel {
+  hostRisk: { host: string; counts: Record<Severity, number> }[];
+  topChecks: { checkId: string; title: string; severity: Severity; count: number; hosts: number }[];
+  certificates: { value: string; validTo: string; trusted: boolean | null; issuer: string | null }[];
+  activity: { id: string; at: string; action: string; target: string | null; details: Record<string, unknown> }[];
+}
+
+export interface Facets {
+  byStatus: Partial<Record<FindingStatus, number>>;
+  openBySeverity: Record<Severity, number>;
 }
 
 export interface Settings {

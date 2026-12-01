@@ -1,33 +1,79 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import clsx from "clsx";
 import { useEffect, useState } from "react";
-import { Button, Card, ErrorBanner, Field, Input, PageHeader, Pagination, Spinner, Td, Th, Toggle } from "../components/ui";
+import { Button, Empty, ErrorBanner, Field, Input, Loading, Mono, OptionRow, PageHeader, Pagination, Table, Td, Th, Time, useToast } from "../components/ui";
 import { api, setCsrfToken } from "../lib/api";
-import { fmtDate } from "../lib/format";
+import { describeAction } from "../lib/format";
 import { useSettings } from "../lib/hooks";
 import type { AuditEntry, Modules, Settings } from "../lib/types";
 
-const MODULE_LABELS: Record<keyof Modules, string> = { passive: "Certificate Transparency", bruteforce: "DNS wordlist", http: "HTTP checks", tls: "TLS inspection", ports: "TCP port scan" };
+const MODULE_LABELS: Record<keyof Modules, [string, string]> = {
+  passive: ["Certificate Transparency", "Passive subdomain discovery via crt.sh"],
+  bruteforce: ["DNS wordlist", "Resolve common hostnames"],
+  http: ["HTTP exposure checks", "Headers, redirects, validated sensitive files"],
+  tls: ["TLS inspection", "Certificates and protocol versions"],
+  ports: ["TCP port scan", "Opt-in connect scan"],
+};
+
+const SECTIONS = [
+  ["defaults", "Scan defaults"],
+  ["security", "Account security"],
+  ["audit", "Audit log"],
+] as const;
 
 export function SettingsPage() {
+  const [active, setActive] = useState<string>(window.location.hash.replace("#", "") || "defaults");
   return (
-    <>
-      <PageHeader title="Settings" />
-      <div className="grid gap-4 lg:grid-cols-2">
-        <DefaultsCard />
-        <PasswordCard />
+    <div className="flex h-full flex-col">
+      <PageHeader title="Settings" context="Local instance configuration" />
+      <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[200px_minmax(0,1fr)]">
+        <nav aria-label="Settings sections" className="border-r border-line px-3 py-4">
+          <ul className="space-y-px">
+            {SECTIONS.map(([id, label]) => (
+              <li key={id}>
+                <a
+                  href={`#${id}`}
+                  onClick={() => setActive(id)}
+                  aria-current={active === id ? "true" : undefined}
+                  className={clsx("block rounded-sm px-2.5 py-1.5 text-[13px]", active === id ? "bg-surface-2 text-fg" : "text-fg-2 hover:text-fg")}
+                >
+                  {label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <div className="min-h-0 space-y-10 overflow-y-auto px-6 py-5">
+          <section id="defaults" className="max-w-3xl scroll-mt-4">
+            <SectionHead title="Scan defaults" note="Pre-filled in the New scan dialog. Each scan can still override them." />
+            <DefaultsForm />
+          </section>
+          <section id="security" className="max-w-xl scroll-mt-4">
+            <SectionHead title="Account security" note="Changing the password signs out every other session." />
+            <PasswordForm />
+          </section>
+          <section id="audit" className="scroll-mt-4">
+            <SectionHead title="Audit log" note="Security-relevant actions: sign-ins, scope changes, scans, triage decisions and exports." />
+            <AuditLog />
+          </section>
+        </div>
       </div>
-      <div className="mt-4">
-        <AuditCard />
-      </div>
-    </>
+    </div>
   );
 }
 
-function DefaultsCard() {
+const SectionHead = ({ title, note }: { title: string; note: string }) => (
+  <header className="mb-3 border-b border-line pb-2">
+    <h2 className="text-[14px] font-semibold">{title}</h2>
+    <p className="text-xs text-fg-3">{note}</p>
+  </header>
+);
+
+function DefaultsForm() {
   const qc = useQueryClient();
+  const toast = useToast();
   const q = useSettings();
   const [form, setForm] = useState<Settings | null>(null);
-  const [saved, setSaved] = useState(false);
   useEffect(() => {
     if (q.data) setForm(q.data);
   }, [q.data]);
@@ -35,44 +81,52 @@ function DefaultsCard() {
     mutationFn: (s: Settings) => api<Settings>("/api/settings", { method: "PUT", body: s }),
     onSuccess: (s) => {
       qc.setQueryData(["settings"], s);
-      setSaved(true);
-      setTimeout(() => setSaved(false), 2000);
+      toast({ tone: "ok", text: "Scan defaults saved" });
     },
   });
-  if (!form) return <Card title="Scan defaults">{q.error ? <ErrorBanner error={q.error} /> : <Spinner />}</Card>;
+  if (!form) return q.error ? <ErrorBanner error={q.error} /> : <Loading rows={4} />;
+  const dirty = JSON.stringify(form) !== JSON.stringify(q.data);
   return (
-    <Card title="Scan defaults">
-      <div className="space-y-3">
-        <ErrorBanner error={save.error} />
-        <div className="grid gap-2 sm:grid-cols-2">
+    <div className="space-y-4">
+      <ErrorBanner error={save.error} />
+      <fieldset>
+        <legend className="mb-1 text-xs font-medium text-fg-2">Modules enabled by default</legend>
+        <div className="grid divide-y divide-line/60 rounded-sm border border-line sm:grid-cols-2 sm:divide-y-0">
           {(Object.keys(MODULE_LABELS) as (keyof Modules)[]).map((k) => (
-            <Toggle key={k} label={MODULE_LABELS[k]} checked={form.defaultModules[k]} onChange={(v) => setForm({ ...form, defaultModules: { ...form.defaultModules, [k]: v } })} />
+            <OptionRow key={k} label={MODULE_LABELS[k][0]} description={MODULE_LABELS[k][1]} checked={form.defaultModules[k]} onChange={(v) => setForm({ ...form, defaultModules: { ...form.defaultModules, [k]: v } })} />
           ))}
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Concurrency">
-            <Input type="number" min={1} max={20} value={form.defaultConcurrency} onChange={(e) => setForm({ ...form, defaultConcurrency: Number(e.target.value) })} />
-          </Field>
-          <Field label="Timeout (seconds)">
-            <Input type="number" min={1} max={60} value={form.defaultTimeoutMs / 1000} onChange={(e) => setForm({ ...form, defaultTimeoutMs: Number(e.target.value) * 1000 })} />
-          </Field>
-        </div>
-        <Field label="Report author" hint="Shown on PDF and JSON reports.">
+      </fieldset>
+      <div className="grid max-w-xl grid-cols-3 gap-3">
+        <Field label="Concurrency" hint="1–20 hosts">
+          <Input type="number" min={1} max={20} value={form.defaultConcurrency} onChange={(e) => setForm({ ...form, defaultConcurrency: Number(e.target.value) })} />
+        </Field>
+        <Field label="Timeout (s)" hint="1–60">
+          <Input type="number" min={1} max={60} value={form.defaultTimeoutMs / 1000} onChange={(e) => setForm({ ...form, defaultTimeoutMs: Number(e.target.value) * 1000 })} />
+        </Field>
+        <Field label="Report author" hint="On report covers">
           <Input value={form.reportAuthor} maxLength={100} onChange={(e) => setForm({ ...form, reportAuthor: e.target.value })} />
         </Field>
-        <Button variant="primary" loading={save.isPending} onClick={() => save.mutate(form)}>
-          {saved ? "Saved" : "Save defaults"}
-        </Button>
       </div>
-    </Card>
+      <div className="flex items-center gap-3">
+        <Button variant="primary" loading={save.isPending} disabled={!dirty} onClick={() => save.mutate(form)}>
+          Save defaults
+        </Button>
+        {dirty && (
+          <button type="button" className="text-xs text-fg-3 hover:text-fg" onClick={() => q.data && setForm(q.data)}>
+            Discard changes
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 
-function PasswordCard() {
+function PasswordForm() {
+  const toast = useToast();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [done, setDone] = useState(false);
   const change = useMutation({
     mutationFn: () => api<{ csrfToken: string }>("/api/auth/password", { method: "POST", body: { currentPassword: current, newPassword: next } }),
     onSuccess: (r) => {
@@ -80,76 +134,84 @@ function PasswordCard() {
       setCurrent("");
       setNext("");
       setConfirm("");
-      setDone(true);
+      toast({ tone: "ok", text: "Password changed. Other sessions were signed out." });
     },
   });
   const mismatch = confirm.length > 0 && confirm !== next;
   return (
-    <Card title="Change password">
-      <form
-        className="space-y-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setDone(false);
-          if (!mismatch) change.mutate();
-        }}
-      >
-        <ErrorBanner error={change.error} />
-        {done && <p className="text-sm text-ok">Password changed. Other sessions were signed out.</p>}
-        <Field label="Current password">
-          <Input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
-        </Field>
-        <Field label="New password" hint="At least 12 characters.">
+    <form
+      className="space-y-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!mismatch) change.mutate();
+      }}
+    >
+      <ErrorBanner error={change.error} />
+      <Field label="Current password">
+        <Input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
+      </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="New password" hint="At least 12 characters">
           <Input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} required minLength={12} />
         </Field>
         <Field label="Confirm new password" error={mismatch ? "Passwords do not match" : undefined}>
           <Input type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
         </Field>
-        <Button type="submit" variant="primary" loading={change.isPending} disabled={mismatch}>
-          Change password
-        </Button>
-      </form>
-    </Card>
+      </div>
+      <Button type="submit" variant="primary" loading={change.isPending} disabled={mismatch || !current || next.length < 12}>
+        Change password
+      </Button>
+    </form>
   );
 }
 
-function AuditCard() {
+function AuditLog() {
   const LIMIT = 25;
   const [offset, setOffset] = useState(0);
   const q = useQuery({ queryKey: ["audit", offset], queryFn: () => api<{ total: number; items: AuditEntry[] }>(`/api/audit?limit=${LIMIT}&offset=${offset}`), placeholderData: (p) => p });
-  const rows = q.data?.items ?? [];
+  if (q.isLoading) return <Loading rows={5} />;
+  if (q.error) return <ErrorBanner error={q.error} />;
+  if (!q.data!.items.length) return <Empty compact title="No events recorded yet" />;
   return (
-    <Card title="Audit log" padded={false}>
-      {q.isLoading ? (
-        <Spinner />
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr>
-                <Th>Time</Th>
-                <Th>Action</Th>
-                <Th>Target</Th>
-                <Th>Source IP</Th>
-                <Th>Details</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.id}>
-                  <Td className="whitespace-nowrap text-fg-muted">{fmtDate(r.at)}</Td>
-                  <Td className="font-mono text-xs">{r.action}</Td>
-                  <Td className="max-w-[200px] truncate font-mono text-xs text-fg-muted">{r.target ?? "-"}</Td>
-                  <Td className="font-mono text-xs text-fg-muted">{r.ip ?? "-"}</Td>
-                  <Td className="max-w-[320px] truncate font-mono text-[11px] text-fg-dim">{Object.keys(r.details).length ? JSON.stringify(r.details) : ""}</Td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <ErrorBanner error={q.error} />
-      <Pagination total={q.data?.total ?? 0} limit={LIMIT} offset={offset} onChange={setOffset} />
-    </Card>
+    <div className="rounded-md border border-line bg-surface">
+      <Table>
+        <thead>
+          <tr>
+            <Th className="w-[120px]">When</Th>
+            <Th>Event</Th>
+            <Th>Target</Th>
+            <Th>Details</Th>
+            <Th className="w-[120px]">Source</Th>
+          </tr>
+        </thead>
+        <tbody>
+          {q.data!.items.map((r) => (
+            <tr key={r.id}>
+              <Td className="text-xs text-fg-3">
+                <Time iso={r.at} />
+              </Td>
+              <Td>
+                <div className={clsx("text-[13px]", r.action === "auth.login_failed" && "text-warn")}>{describeAction(r.action)}</div>
+                <Mono className="text-[11px] text-fg-3">{r.action}</Mono>
+              </Td>
+              <Td className="max-w-[160px]">
+                <Mono className="block truncate text-[11px] text-fg-3" title={r.target ?? undefined}>
+                  {r.target ?? "–"}
+                </Mono>
+              </Td>
+              <Td className="max-w-[360px]">
+                <Mono className="block truncate text-[11px] text-fg-3" title={JSON.stringify(r.details)}>
+                  {Object.keys(r.details).length ? Object.entries(r.details).map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : String(v)}`).join(" ") : ""}
+                </Mono>
+              </Td>
+              <Td>
+                <Mono className="text-[11px] text-fg-3">{r.ip ?? "–"}</Mono>
+              </Td>
+            </tr>
+          ))}
+        </tbody>
+      </Table>
+      <Pagination total={q.data!.total} limit={LIMIT} offset={offset} onChange={setOffset} />
+    </div>
   );
 }

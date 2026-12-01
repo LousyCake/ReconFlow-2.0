@@ -2,7 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { Route, Routes } from "react-router";
 import { useAuth } from "./auth";
 import { Layout } from "./components/Layout";
-import { Spinner } from "./components/ui";
+import { Loading } from "./components/ui";
 import { ApiError } from "./lib/api";
 import { AssetsPage } from "./pages/Assets";
 import { LoginScreen, SetupScreen } from "./pages/AuthScreens";
@@ -27,7 +27,7 @@ export const makeQueryClient = () =>
 /** Auth gate + routes; the router itself is provided by the caller (BrowserRouter / MemoryRouter). */
 export function App() {
   const { status, loading } = useAuth();
-  if (loading || !status) return <Spinner label="Starting" />;
+  if (loading || !status) return <Loading label="Starting" />;
   if (status.setupRequired) return <SetupScreen />;
   if (!status.authenticated) return <LoginScreen />;
   return (
@@ -41,7 +41,7 @@ export function App() {
         <Route path="scopes" element={<ScopesPage />} />
         <Route path="reports" element={<ReportsPage />} />
         <Route path="settings" element={<SettingsPage />} />
-        <Route path="*" element={<div className="py-20 text-center text-fg-muted">Page not found.</div>} />
+        <Route path="*" element={<div className="px-6 py-10 text-[13px] text-fg-3">Page not found.</div>} />
       </Route>
     </Routes>
   );

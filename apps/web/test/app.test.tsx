@@ -81,6 +81,9 @@ function mockFetch(auth = { setupRequired: false, authenticated: true }) {
           topFindings: [finding],
           trend: [{ scanId: scan.id, finishedAt: scan.finishedAt, findings: 3, exposureScore: 30 }],
         });
+      if (path === "/api/overview/intel")
+        return json({ hostRisk: [{ host: "www.example.com", counts: { critical: 0, high: 1, medium: 0, low: 0, info: 0 } }], topChecks: [{ checkId: finding.checkId, title: finding.title, severity: "high", count: 1, hosts: 1 }], certificates: [], activity: [] });
+      if (path === "/api/findings/facets") return json({ byStatus: { open: 1 }, openBySeverity: { critical: 0, high: 1, medium: 0, low: 0, info: 0 } });
       if (path === "/api/scopes" && method === "GET") return json([scope]);
       if (path === "/api/scopes" && method === "POST") return json(scope, 201);
       if (path === "/api/scans" && method === "GET") return json([scan]);
@@ -135,7 +138,7 @@ describe("pages render real API data", () => {
     ["/scans", "Corp web"],
     [`/scans/${scan.id}`, "Changes since previous scan"],
     ["/scopes", "Approved by CISO, ticket SEC-42"],
-    ["/reports", "Download"],
+    ["/reports", "Download PDF"],
     ["/settings", "scan.create"],
   ])("%s", async (path, text) => {
     renderAt(path);
@@ -147,14 +150,14 @@ describe("interactions", () => {
   it("severity filter is sent to the API", async () => {
     renderAt("/findings");
     await screen.findByText("Environment file (.env) exposed");
-    fireEvent.click(screen.getByRole("button", { name: "critical" }));
+    fireEvent.click(screen.getByRole("button", { name: /^critical/i }));
     await waitFor(() => expect(calls.some((c) => c.url.includes("/api/findings") && c.url.includes("severity=critical"))).toBe(true));
   });
 
   it("triage requires a justification and sends the CSRF token", async () => {
     renderAt(`/findings?id=${finding.id}`);
     const update = await screen.findByRole("button", { name: "Update finding" });
-    fireEvent.change(screen.getByLabelText("Set status"), { target: { value: "accepted_risk" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Accepted Risk" }));
     expect((update as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText(/Justification/), { target: { value: "Compensating control in place" } });
     expect((update as HTMLButtonElement).disabled).toBe(false);

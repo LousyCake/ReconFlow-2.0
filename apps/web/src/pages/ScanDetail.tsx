@@ -1,17 +1,68 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download } from "lucide-react";
+import clsx from "clsx";
+import { Check, Download } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { Badge, Button, Card, Empty, ErrorBanner, KV, Modal, PageHeader, ProgressBar, ScanStatusBadge, SeverityBadge, Spinner } from "../components/ui";
+import {
+  Button,
+  ButtonLink,
+  DefList,
+  Dialog,
+  Empty,
+  ErrorBanner,
+  Loading,
+  Mono,
+  PageBody,
+  PageHeader,
+  Panel,
+  ScanStatusMark,
+  SEV_HEX,
+  SeverityBar,
+  SeverityMeter,
+  useToast,
+} from "../components/ui";
 import { api } from "../lib/api";
 import { fmtDate, fmtDuration } from "../lib/format";
 import { isActive } from "../lib/hooks";
-import { SEVERITIES, type Scan, type ScanDiff } from "../lib/types";
+import { emptySeverityCounts, SEVERITIES, type Scan, type ScanDiff, type Severity } from "../lib/types";
+import { ModuleStrip } from "./Scans";
+
+const STAGES: { key: string; label: string; module?: "http" | "tls" | "ports" }[] = [
+  { key: "discovery", label: "Discovery" },
+  { key: "http", label: "HTTP", module: "http" },
+  { key: "tls", label: "TLS", module: "tls" },
+  { key: "ports", label: "Ports", module: "ports" },
+];
+
+function Pipeline({ scan }: { scan: Scan }) {
+  const order = STAGES.map((s) => s.key);
+  const current = scan.status === "completed" ? order.length : Math.max(0, order.indexOf(scan.stage));
+  return (
+    <ol className="grid grid-cols-4 gap-[3px]" aria-label="Scan stages">
+      {STAGES.map((st, i) => {
+        const skipped = st.module ? !scan.config.modules[st.module] : false;
+        const done = i < current || scan.status === "completed";
+        const now = i === current && scan.status === "running";
+        return (
+          <li key={st.key} aria-current={now ? "step" : undefined}>
+            <div className={clsx("h-1 rounded-[1px]", skipped ? "bg-surface-3" : done ? "bg-signal/70" : now ? "animate-pulse bg-signal" : "bg-line-2")} />
+            <div className={clsx("mt-1.5 flex items-center gap-1 text-[11px]", skipped ? "text-fg-3 line-through" : now ? "text-signal" : done ? "text-fg-2" : "text-fg-3")}>
+              {done && !skipped && <Check className="size-3" aria-hidden />}
+              {st.label}
+              {skipped && <span className="sr-only">(skipped)</span>}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
 
 export function ScanDetailPage() {
   const { id = "" } = useParams();
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const toast = useToast();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const scan = useQuery({
     queryKey: ["scan", id],
@@ -22,24 +73,27 @@ export function ScanDetailPage() {
   const diff = useQuery({ queryKey: ["scan-diff", id], queryFn: () => api<ScanDiff>(`/api/scans/${id}/diff`), enabled: s?.status === "completed" });
 
   const invalidate = () => {
-    void qc.invalidateQueries({ queryKey: ["scan", id] });
-    void qc.invalidateQueries({ queryKey: ["scans"] });
-    void qc.invalidateQueries({ queryKey: ["overview"] });
+    for (const k of ["scan", "scans", "overview", "intel", "facets"]) void qc.invalidateQueries({ queryKey: [k] });
   };
-  const cancel = useMutation({ mutationFn: () => api(`/api/scans/${id}/cancel`, { method: "POST" }), onSuccess: invalidate });
-  const retry = useMutation({ mutationFn: () => api<Scan>(`/api/scans/${id}/retry`, { method: "POST" }), onSuccess: (n) => (invalidate(), navigate(`/scans/${n.id}`)) });
-  const del = useMutation({ mutationFn: () => api(`/api/scans/${id}`, { method: "DELETE" }), onSuccess: () => (invalidate(), navigate("/scans")) });
+  const cancel = useMutation({ mutationFn: () => api(`/api/scans/${id}/cancel`, { method: "POST" }), onSuccess: () => (invalidate(), toast({ tone: "ok", text: "Cancellation requested" })) });
+  const retry = useMutation({ mutationFn: () => api<Scan>(`/api/scans/${id}/retry`, { method: "POST" }), onSuccess: (n) => (invalidate(), toast({ tone: "ok", text: "Scan queued again" }), navigate(`/scans/${n.id}`)) });
+  const del = useMutation({ mutationFn: () => api(`/api/scans/${id}`, { method: "DELETE" }), onSuccess: () => (invalidate(), toast({ tone: "ok", text: "Scan deleted" }), navigate("/scans")) });
 
-  if (scan.isLoading) return <Spinner />;
-  if (scan.error || !s) return <ErrorBanner error={scan.error ?? "Scan not found"} />;
+  if (scan.isLoading) return <Loading />;
+  if (scan.error || !s) return <PageBody><ErrorBanner error={scan.error ?? "Scan not found"} /></PageBody>;
   const st = s.stats;
   const active = isActive(s);
+  const sev = { ...emptySeverityCounts(), ...(st.bySeverity ?? {}) } as Record<Severity, number>;
 
   return (
     <>
       <PageHeader
-        title={`Scan · ${s.scopeName ?? "scope"}`}
-        subtitle={<span className="font-mono text-xs">{s.id}</span>}
+        title={s.scopeName ?? "Scan"}
+        context={
+          <span>
+            <Link to="/scans" className="hover:text-fg">Scans</Link> / <Mono className="text-[11px]">{s.id}</Mono>
+          </span>
+        }
         actions={
           <>
             {active && (
@@ -48,158 +102,139 @@ export function ScanDetailPage() {
               </Button>
             )}
             {!active && (
-              <Button onClick={() => retry.mutate()} loading={retry.isPending}>
-                Run again
-              </Button>
-            )}
-            {!active && (
-              <Button variant="ghost" onClick={() => setConfirmDelete(true)}>
-                Delete
-              </Button>
+              <>
+                {(["pdf", "json", "csv"] as const).map((f) => (
+                  <ButtonLink key={f} href={`/api/reports/scans/${s.id}?format=${f}`} download icon={<Download className="size-3" aria-hidden />}>
+                    {f.toUpperCase()}
+                  </ButtonLink>
+                ))}
+                <Button onClick={() => retry.mutate()} loading={retry.isPending}>
+                  Run again
+                </Button>
+                <Button variant="ghost" onClick={() => setConfirmDelete(true)}>
+                  Delete
+                </Button>
+              </>
             )}
           </>
         }
       />
-      <ErrorBanner error={cancel.error ?? retry.error ?? del.error} />
+      <PageBody className="space-y-4">
+        <ErrorBanner error={cancel.error ?? retry.error ?? del.error} />
 
-      <Card className="mb-4">
-        <div className="flex flex-wrap items-center gap-4">
-          <ScanStatusBadge status={s.status} />
-          <div className="min-w-[240px] flex-1">
-            <div className="mb-1 flex justify-between text-xs text-fg-muted">
-              <span>{s.stage}</span>
-              <span className="tabular">{s.progress}%</span>
-            </div>
-            <ProgressBar value={s.progress} active={s.status === "running"} />
+        <section className="rounded-md border border-line bg-surface px-4 py-3.5" aria-label="Scan status">
+          <div className="mb-3 flex flex-wrap items-center gap-x-6 gap-y-1 text-xs text-fg-3">
+            <ScanStatusMark status={s.status} />
+            {active && <span>{s.stage} · <Mono className="tnum text-fg-2">{s.progress}%</Mono></span>}
+            <span>Started <span className="text-fg-2">{fmtDate(s.startedAt)}</span></span>
+            {s.finishedAt && <span>Finished <span className="text-fg-2">{fmtDate(s.finishedAt)}</span></span>}
+            <span>Duration <Mono className="tnum text-fg-2">{fmtDuration(s.startedAt, s.finishedAt)}</Mono></span>
+            <ModuleStrip modules={s.config.modules} />
           </div>
-          <div className="text-xs text-fg-muted">
-            Duration <span className="tabular text-fg">{fmtDuration(s.startedAt, s.finishedAt)}</span>
-          </div>
-        </div>
-        {s.error && <p className="mt-3 text-sm text-danger">Error: {s.error}</p>}
-        {s.job && s.job.attempts > 1 && <p className="mt-2 text-xs text-warn">Attempt {s.job.attempts}{s.job.lastError ? `: previous attempt failed (${s.job.lastError})` : ""}</p>}
-      </Card>
+          <Pipeline scan={s} />
+          {s.error && <p className="mt-3 text-xs text-danger">Error: {s.error}</p>}
+          {s.job && s.job.attempts > 1 && <p className="mt-2 text-xs text-warn">Attempt {s.job.attempts}{s.job.lastError ? `; previous attempt: ${s.job.lastError}` : ""}</p>}
+        </section>
 
-      {s.status === "completed" && (
-        <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-7">
-          {[
-            ["Hosts", st.hosts],
-            ["Live", st.liveHosts],
-            ["HTTPS", st.httpsHosts],
-            ["Open ports", st.openPorts],
-            ["New assets", st.newAssets],
-            ["New findings", st.newFindings],
-            ["Auto-resolved", st.resolvedFindings],
-          ].map(([k, v]) => (
-            <div key={k} className="rounded-lg border border-line bg-panel p-3">
-              <p className="text-[11px] tracking-wide text-fg-muted uppercase">{k}</p>
-              <p className="tabular mt-1 text-xl font-semibold">{v ?? 0}</p>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div className="grid gap-4 lg:grid-cols-3">
-        <div className="space-y-4 lg:col-span-2">
-          {s.status === "completed" && (
-            <Card title="Changes since previous scan" padded={false}>
-              {diff.isLoading ? (
-                <Spinner />
-              ) : diff.data && !diff.data.baseScanId ? (
-                <Empty title="First completed scan of this scope">Future scans will show new and fixed findings here.</Empty>
-              ) : diff.data ? (
-                <div className="grid gap-px bg-line md:grid-cols-2">
-                  <DiffList title={`New findings (${diff.data.newFindings.length})`} items={diff.data.newFindings.map((f) => ({ key: f.id, to: `/findings?id=${f.id}&status=all`, sev: f.severity, label: f.title, sub: f.asset }))} />
-                  <DiffList title={`No longer detected (${diff.data.fixedFindings.length})`} items={diff.data.fixedFindings.map((f) => ({ key: f.id, to: `/findings?id=${f.id}&status=all`, sev: f.severity, label: f.title, sub: f.asset }))} />
-                  <DiffList title={`New assets (${diff.data.newAssets.length})`} items={diff.data.newAssets.map((a) => ({ key: a.id, to: `/assets?id=${a.id}`, label: a.value, sub: a.kind }))} />
-                  <DiffList title={`Disappeared assets (${diff.data.disappearedAssets.length})`} items={diff.data.disappearedAssets.map((a) => ({ key: a.id, to: `/assets?id=${a.id}`, label: a.value, sub: a.kind }))} />
-                </div>
-              ) : (
-                <ErrorBanner error={diff.error} />
-              )}
-            </Card>
-          )}
-          {s.status === "completed" && st.bySeverity && (
-            <Card title="Findings in this scan">
-              <div className="flex flex-wrap gap-3">
-                {SEVERITIES.map((sev) => (
-                  <Link key={sev} to={`/findings?severity=${sev}&scopeId=${s.scopeId}&status=all`} className="flex items-center gap-2 rounded-md border border-line px-3 py-2 hover:border-line-strong">
-                    <SeverityBadge severity={sev} />
-                    <span className="tabular text-lg font-semibold">{st.bySeverity![sev]}</span>
-                  </Link>
-                ))}
+        {s.status === "completed" && (
+          <section aria-label="Scan results" className="grid grid-cols-2 divide-line rounded-md border border-line bg-surface sm:grid-cols-4 xl:grid-cols-7 xl:divide-x max-xl:[&>*]:border-b max-xl:[&>*]:border-line">
+            {(
+              [
+                ["Hosts", st.hosts],
+                ["Live", st.liveHosts],
+                ["HTTPS", st.httpsHosts],
+                ["Open ports", st.openPorts],
+                ["New assets", st.newAssets],
+                ["New findings", st.newFindings],
+                ["No longer seen", st.resolvedFindings],
+              ] as [string, number | undefined][]
+            ).map(([k, v]) => (
+              <div key={k} className="px-4 py-3">
+                <div className="label">{k}</div>
+                <div className={clsx("tnum mt-1 text-[22px] leading-7 font-semibold", k === "New findings" && v ? "text-sev-high" : k === "No longer seen" && v ? "text-ok" : undefined)}>{v ?? 0}</div>
               </div>
-              <p className="mt-3 text-xs text-fg-muted">
-                Exposure score: <span className="tabular font-semibold text-fg">{st.exposureScore ?? 0}</span> / 100
-              </p>
-            </Card>
-          )}
-        </div>
+            ))}
+          </section>
+        )}
 
-        <div className="space-y-4">
-          <Card title="Configuration">
-            <dl>
-              <KV k="Created">{fmtDate(s.createdAt)}</KV>
-              <KV k="Started">{fmtDate(s.startedAt)}</KV>
-              <KV k="Finished">{fmtDate(s.finishedAt)}</KV>
-              <KV k="Modules">
-                <div className="flex flex-wrap gap-1">
-                  {Object.entries(s.config.modules).map(([k, v]) => (
-                    <Badge key={k} tone={v ? "accent" : "neutral"}>
-                      {k}
-                    </Badge>
+        <div className="grid gap-4 xl:grid-cols-12">
+          <div className="space-y-4 xl:col-span-8">
+            {s.status === "completed" && (
+              <Panel title="Findings in this scan" meta={`${st.findings ?? 0} total`}>
+                <SeverityBar counts={sev} height={6} />
+                <div className="mt-3 grid grid-cols-5 gap-2">
+                  {SEVERITIES.map((v) => (
+                    <Link key={v} to={`/findings?severity=${v}&scopeId=${s.scopeId}&status=all`} className="rounded-sm border border-line px-3 py-2 hover:border-line-2" style={{ boxShadow: `inset 0 2px 0 ${sev[v] ? SEV_HEX[v] : "transparent"}` }}>
+                      <SeverityMeter severity={v} />
+                      <div className="tnum mt-1 font-mono text-lg">{sev[v]}</div>
+                    </Link>
                   ))}
                 </div>
-              </KV>
-              {s.config.modules.ports && <KV k="Ports">{s.config.ports.length} ports</KV>}
-              <KV k="Concurrency">{s.config.concurrency}</KV>
-              <KV k="Timeout">{s.config.timeoutMs / 1000}s</KV>
-              {s.retryOf && (
-                <KV k="Re-run of">
-                  <Link to={`/scans/${s.retryOf}`} className="font-mono text-xs text-accent hover:underline">
-                    {s.retryOf.slice(0, 8)}
-                  </Link>
-                </KV>
-              )}
-            </dl>
-          </Card>
-          {s.status === "completed" && (
-            <Card title="Notes">
-              <ul className="space-y-1.5 text-xs text-fg-muted">
-                {(st.skippedPrivate ?? 0) > 0 && <li>{st.skippedPrivate} host(s) resolve to non-public addresses and were not probed.</li>}
-                {st.wildcardZones?.length ? <li>Wildcard DNS: {st.wildcardZones.join(", ")}. Guessed names matching the wildcard were discarded.</li> : null}
-                {st.sourceErrors?.map((e) => (
-                  <li key={e.source} className="text-warn">
-                    {e.source} unavailable: {e.error}
-                  </li>
-                ))}
-                {st.truncated && <li className="text-warn">Host limit reached; some candidates were not resolved.</li>}
-                {!st.skippedPrivate && !st.wildcardZones?.length && !st.sourceErrors?.length && !st.truncated && <li>No anomalies.</li>}
-              </ul>
-            </Card>
-          )}
-          {!active && (
-            <Card title="Export report">
-              <div className="flex flex-wrap gap-2">
-                {(["pdf", "json", "csv"] as const).map((f) => (
-                  <a key={f} href={`/api/reports/scans/${s.id}?format=${f}`} download className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line-strong bg-raised px-3 text-sm hover:border-fg-dim">
-                    <Download className="size-3.5" /> {f.toUpperCase()}
-                  </a>
-                ))}
-              </div>
-            </Card>
-          )}
-        </div>
-      </div>
+              </Panel>
+            )}
+            {s.status === "completed" && (
+              <Panel title="Changes since previous scan" flush>
+                {diff.isLoading ? (
+                  <Loading rows={4} />
+                ) : diff.data && !diff.data.baseScanId ? (
+                  <Empty compact title="First completed scan of this scope">Later scans list what appeared and what was fixed here.</Empty>
+                ) : diff.data ? (
+                  <div className="grid md:grid-cols-2 md:divide-x md:divide-line">
+                    <DiffList title="New findings" tone="text-sev-high" items={diff.data.newFindings.map((f) => ({ key: f.id, to: `/findings?id=${f.id}&status=all`, sev: f.severity, label: f.title, sub: f.asset }))} />
+                    <DiffList title="No longer detected" tone="text-ok" items={diff.data.fixedFindings.map((f) => ({ key: f.id, to: `/findings?id=${f.id}&status=all`, sev: f.severity, label: f.title, sub: f.asset }))} />
+                    <DiffList title="New assets" tone="text-signal" items={diff.data.newAssets.map((a) => ({ key: a.id, to: `/assets?id=${a.id}`, label: a.value, sub: a.kind }))} />
+                    <DiffList title="Disappeared assets" tone="text-fg-2" items={diff.data.disappearedAssets.map((a) => ({ key: a.id, to: `/assets?id=${a.id}`, label: a.value, sub: a.kind }))} />
+                  </div>
+                ) : (
+                  <div className="p-4"><ErrorBanner error={diff.error} /></div>
+                )}
+              </Panel>
+            )}
+            {!active && s.status !== "completed" && <Panel title="Outcome"><p className="text-[13px] text-fg-2">This scan {s.status === "cancelled" ? "was cancelled before completing" : "did not complete"}. Assets and findings recorded before it stopped are kept. Use “Run again” to start a fresh scan with the same configuration.</p></Panel>}
+            {active && <Panel title="Live"><p className="text-[13px] text-fg-2">Results are written as each stage finishes. Assets and findings pages update while the scan runs.</p></Panel>}
+          </div>
 
-      <Modal
+          <div className="space-y-4 xl:col-span-4">
+            <Panel title="Configuration">
+              <DefList
+                items={[
+                  ["Scope", <Link key="s" to="/scopes" className="hover:text-signal">{s.scopeName}</Link>],
+                  ["Roots", <Mono key="r" className="text-[11px]">{(s.scopeDomains ?? []).join(", ") || "–"}</Mono>],
+                  ["Ports", s.config.modules.ports ? <Mono key="p" className="text-[11px]">{s.config.ports.join(", ")}</Mono> : "port scan off"],
+                  ["Concurrency", String(s.config.concurrency)],
+                  ["Timeout", `${s.config.timeoutMs / 1000}s`],
+                  ["Created", fmtDate(s.createdAt)],
+                  ...(s.retryOf ? ([["Re-run of", <Link key="re" to={`/scans/${s.retryOf}`} className="font-mono text-[11px] hover:text-signal">{s.retryOf.slice(0, 8)}</Link>]] as [string, React.ReactNode][]) : []),
+                ]}
+              />
+            </Panel>
+            {s.status === "completed" && (
+              <Panel title="Notes">
+                <ul className="space-y-2 text-xs leading-relaxed text-fg-2">
+                  {(st.skippedPrivate ?? 0) > 0 && <li>{st.skippedPrivate} host(s) resolve to non-public addresses and were not probed.</li>}
+                  {st.wildcardZones?.length ? <li>Wildcard DNS on <Mono className="text-[11px]">{st.wildcardZones.join(", ")}</Mono>. Guessed names matching the wildcard were discarded.</li> : null}
+                  {st.sourceErrors?.map((e) => (
+                    <li key={e.source} className="border-l-2 border-warn pl-2 text-warn">
+                      {e.source}: {e.error}
+                    </li>
+                  ))}
+                  {st.truncated && <li className="text-warn">Host limit reached; some candidates were not resolved.</li>}
+                  {!st.skippedPrivate && !st.wildcardZones?.length && !st.sourceErrors?.length && !st.truncated && <li className="text-fg-3">No anomalies recorded.</li>}
+                </ul>
+              </Panel>
+            )}
+          </div>
+        </div>
+      </PageBody>
+
+      <Dialog
         open={confirmDelete}
         onClose={() => setConfirmDelete(false)}
-        title="Delete scan?"
+        title="Delete this scan?"
         footer={
           <>
             <Button variant="ghost" onClick={() => setConfirmDelete(false)}>
-              Keep
+              Keep scan
             </Button>
             <Button variant="danger" loading={del.isPending} onClick={() => del.mutate()}>
               Delete scan
@@ -207,30 +242,33 @@ export function ScanDetailPage() {
           </>
         }
       >
-        <p className="text-sm text-fg-muted">The scan record and its history links are removed. Assets and findings remain in the inventory.</p>
-      </Modal>
+        <p className="text-[13px] text-fg-2">The scan record and its history links are removed. Assets and findings stay in the inventory.</p>
+      </Dialog>
     </>
   );
 }
 
-function DiffList({ title, items }: { title: string; items: { key: string; to: string; label: string; sub: string; sev?: (typeof SEVERITIES)[number] }[] }) {
+function DiffList({ title, tone, items }: { title: string; tone: string; items: { key: string; to: string; label: string; sub: string; sev?: Severity }[] }) {
   return (
-    <div className="bg-panel p-4">
-      <h3 className="mb-2 text-xs font-semibold tracking-wide text-fg-muted uppercase">{title}</h3>
+    <div className="border-b border-line/70 px-4 py-3">
+      <h3 className="mb-1.5 flex items-center justify-between text-xs">
+        <span className="text-fg-3">{title}</span>
+        <span className={clsx("tnum font-mono", items.length ? tone : "text-fg-3")}>{items.length}</span>
+      </h3>
       {items.length === 0 ? (
-        <p className="text-xs text-fg-dim">None</p>
+        <p className="text-xs text-fg-3">None</p>
       ) : (
-        <ul className="space-y-1.5">
-          {items.slice(0, 12).map((i) => (
+        <ul className="space-y-0.5">
+          {items.slice(0, 10).map((i) => (
             <li key={i.key}>
-              <Link to={i.to} className="flex items-center gap-2 text-sm hover:underline">
-                {i.sev && <SeverityBadge severity={i.sev} />}
+              <Link to={i.to} className="flex items-center gap-2 py-0.5 text-[13px] hover:text-signal">
+                {i.sev && <SeverityMeter severity={i.sev} label={false} />}
                 <span className="truncate">{i.label}</span>
-                <span className="ml-auto shrink-0 font-mono text-[11px] text-fg-dim">{i.sub}</span>
+                <Mono className="ml-auto shrink-0 text-[11px] text-fg-3">{i.sub}</Mono>
               </Link>
             </li>
           ))}
-          {items.length > 12 && <li className="text-xs text-fg-dim">+{items.length - 12} more</li>}
+          {items.length > 10 && <li className="text-[11px] text-fg-3">+{items.length - 10} more</li>}
         </ul>
       )}
     </div>
