@@ -16,6 +16,9 @@ export interface SafeFetchOptions {
   maxBodyBytes?: number;
   resolver?: Resolver;
   userAgent?: string;
+  /** External cancellation (e.g. operator cancelled the scan). */
+  signal?: AbortSignal;
+  extraHeaders?: Record<string, string>;
 }
 
 export interface RedirectHop {
@@ -104,9 +107,14 @@ export async function safeFetch(rawUrl: string, options: SafeFetchOptions): Prom
     maxBodyBytes = 64 * 1024,
     resolver = systemResolver,
     userAgent = "ReconFlow/0.1 (authorized security assessment)",
+    signal: external,
+    extraHeaders = {},
   } = options;
 
-  const signal = AbortSignal.timeout(timeoutMs);
+  if (external?.aborted) throw new GuardError("CANCELLED", "Operation cancelled");
+  const signal = external
+    ? AbortSignal.any([AbortSignal.timeout(timeoutMs), external])
+    : AbortSignal.timeout(timeoutMs);
   const redirects: RedirectHop[] = [];
   // Each URL is validated (and resolved) exactly once; the result is reused to connect.
   let validated = await validateUrl(rawUrl, scope, resolver);
@@ -124,7 +132,7 @@ export async function safeFetch(rawUrl: string, options: SafeFetchOptions): Prom
         method,
         dispatcher: agent,
         signal,
-        headers: { "user-agent": userAgent, accept: "*/*" },
+        headers: { ...extraHeaders, "user-agent": userAgent, accept: "*/*" },
       });
 
       if (REDIRECT_STATUSES.has(res.statusCode)) {
@@ -159,6 +167,7 @@ export async function safeFetch(rawUrl: string, options: SafeFetchOptions): Prom
       return finish(rawUrl, url, res.statusCode, res.headers, body, truncated, pinned, redirects);
     } catch (err) {
       if (err instanceof GuardError) throw err;
+      if (external?.aborted) throw new GuardError("CANCELLED", "Operation cancelled", { cause: err });
       if (signal.aborted || (err as { name?: string })?.name === "AbortError") {
         throw new GuardError("TIMEOUT", `Request timed out after ${timeoutMs} ms`, { cause: err });
       }

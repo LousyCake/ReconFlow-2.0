@@ -8,7 +8,8 @@ export type GuardErrorCode =
   | "BLOCKED_SCHEME"
   | "REDIRECT_BLOCKED"
   | "TOO_MANY_REDIRECTS"
-  | "TIMEOUT";
+  | "TIMEOUT"
+  | "CANCELLED";
 
 /**
  * Raised whenever a network operation is refused for safety reasons.
