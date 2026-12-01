@@ -1,0 +1,5 @@
+# Known fake secrets in test fixtures (redaction/auth tests), committed before inline
+# gitleaks:allow markers were added. Values are not real credentials.
+71e9586bee77dd89b133d0c4d59272f76dd11a73:apps/server/test/api-security.test.ts:generic-api-key:37
+c693d338641b2036f91ca1d55bc2a5831ec7560a:packages/core/test/model.test.ts:jwt:41
+c693d338641b2036f91ca1d55bc2a5831ec7560a:packages/core/test/model.test.ts:aws-access-token:33
