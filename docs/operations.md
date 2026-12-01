@@ -14,6 +14,7 @@ All settings are environment variables (see `.env.example`).
 | `RECONFLOW_SESSION_HOURS` | `12` | Session lifetime |
 | `RECONFLOW_SECURE_COOKIES` | `false` | Set `true` behind HTTPS (also enables HSTS) |
 | `RECONFLOW_WORKER` | `true` | Run the scan worker in the API process |
+| `RECONFLOW_DNS_SERVERS` | OS resolvers | Comma-separated resolver IPs for discovery (e.g. `1.1.1.1,9.9.9.9`) |
 | `LOG_LEVEL` | `info` | Structured JSON logs; cookies and CSRF headers are redacted |
 
 ## Running
@@ -64,6 +65,7 @@ To change the schema, edit `packages/db/src/schema.ts` and run `npm run generate
 | Scan finds only the root domain | crt.sh may be down (see the scan notes) or the domain has few public names; enable the DNS wordlist |
 | Hosts listed but "not probed" | They resolve to private/reserved addresses. Allowlist the lab range on the scope only if you own it |
 | HTTPS not detected on a lab host | The scope's HTTP ports must include 443 (or your lab port) |
+| Scan notes: "DNS lookup(s) failed (ECONNREFUSED)" | Node reads an unreachable resolver from the OS (common with VPN clients leaving `127.0.0.1` configured). Addresses still resolve via the OS fallback, but CNAME/MX/NS/TXT do not. Set `RECONFLOW_DNS_SERVERS`. Email (SPF/DMARC) checks are skipped rather than guessed when TXT lookups fail |
 | Scan stays queued | `RECONFLOW_WORKER=false`, or another scan of the same scope is active |
 | Scan restarted after a crash | Expected: leases expire after 60 s and the job is retried (max 2 attempts) |
 | 403 "Missing or invalid CSRF token" | Session changed in another tab (e.g. a password change). Reload the page |

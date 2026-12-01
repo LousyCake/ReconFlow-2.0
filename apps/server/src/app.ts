@@ -92,10 +92,15 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   // Default: the built UI next to this package (apps/web/dist) in both source and bundled layouts.
   const webDir = ctx.cfg.RECONFLOW_WEB_DIR ? resolve(ctx.cfg.RECONFLOW_WEB_DIR) : resolve(dirname(fileURLToPath(import.meta.url)), "../../web/dist");
   if (webDir && existsSync(webDir)) {
-    await app.register(fastifyStatic, { root: webDir, wildcard: false });
-    app.setNotFoundHandler((req, reply) =>
-      req.url.startsWith("/api/") ? reply.code(404).send({ error: "not_found", message: "Not found" }) : reply.sendFile("index.html"),
-    );
+    // wildcard routing resolves files per request, so a rebuilt UI (new hashed assets) is served without a restart.
+    await app.register(fastifyStatic, { root: webDir, wildcard: true, index: false });
+    app.get("/", (_req, reply) => reply.sendFile("index.html"));
+    app.setNotFoundHandler((req, reply) => {
+      const path = req.url.split("?")[0] ?? "";
+      // API and missing static files (anything with an extension) get a real 404; app routes get the SPA shell.
+      if (path.startsWith("/api/") || /\.[a-z0-9]{1,8}$/i.test(path)) return reply.code(404).send({ error: "not_found", message: "Not found" });
+      return reply.sendFile("index.html");
+    });
   }
   return app;
 }

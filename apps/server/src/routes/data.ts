@@ -23,7 +23,14 @@ export function registerDataRoutes(api: FastifyInstance, { db }: AppContext): vo
   // ---------- Assets ----------
   api.get("/api/assets", async (req) => {
     const q = z
-      .object({ scopeId: z.string().uuid().optional(), kind: z.string().max(20).optional(), status: z.enum(["discovered", "resolved", "verified", "inferred"]).optional(), q: z.string().max(200).optional(), ...Page })
+      .object({
+        scopeId: z.string().uuid().optional(),
+        kind: z.string().max(20).optional(),
+        status: z.enum(["discovered", "resolved", "verified", "inferred"]).optional(),
+        q: z.string().max(200).optional(),
+        limit: z.coerce.number().int().min(1).max(2000).default(100),
+        offset: Page.offset,
+      })
       .parse(req.query);
     const where = and(
       eq(assets.ownerId, req.user!.id),
@@ -158,6 +165,76 @@ export function registerDataRoutes(api: FastifyInstance, { db }: AppContext): vo
       recentScans: recent,
       topFindings,
       trend: trendRows.reverse().map((r) => ({ scanId: r.id, finishedAt: r.finishedAt, ...(r.stats as { findings?: number; exposureScore?: number; bySeverity?: Record<string, number> }) })),
+    };
+  });
+
+  // ---------- Findings facets (counts for filter tabs) ----------
+  api.get("/api/findings/facets", async (req) => {
+    const q = z.object({ scopeId: z.string().uuid().optional() }).parse(req.query);
+    const base = and(eq(findings.ownerId, req.user!.id), q.scopeId ? eq(findings.scopeId, q.scopeId) : undefined);
+    const [byStatus, bySeverity] = await Promise.all([
+      db.select({ status: findings.status, n: count() }).from(findings).where(base).groupBy(findings.status),
+      db.select({ severity: findings.severity, n: count() }).from(findings).where(and(base, eq(findings.status, "open"))).groupBy(findings.severity),
+    ]);
+    return {
+      byStatus: Object.fromEntries(byStatus.map((r) => [r.status, r.n])),
+      openBySeverity: Object.fromEntries(SEVERITIES.map((s) => [s, bySeverity.find((r) => r.severity === s)?.n ?? 0])),
+    };
+  });
+
+  // ---------- Intelligence aggregates for the overview ----------
+  api.get("/api/overview/intel", async (req) => {
+    const uid = req.user!.id;
+    const sevRank = sql`array_position(array['critical','high','medium','low','info']::severity[], ${findings.severity})`;
+    const host = sql<string>`split_part(${findings.asset}, ':', 1)`;
+    const [hostRows, checkRows, certRows, activity] = await Promise.all([
+      db
+        .select({ host, severity: findings.severity, n: count() })
+        .from(findings)
+        .where(and(eq(findings.ownerId, uid), eq(findings.status, "open")))
+        .groupBy(host, findings.severity),
+      db
+        // Grouped by check AND title: one check id can cover different issues (e.g. FTP vs Redis exposure).
+        .select({
+          checkId: findings.checkId,
+          title: findings.title,
+          worst: sql<number>`min(${sevRank})`,
+          n: count(),
+          hosts: sql<number>`count(distinct split_part(${findings.asset}, ':', 1))::int`,
+        })
+        .from(findings)
+        .where(and(eq(findings.ownerId, uid), eq(findings.status, "open")))
+        .groupBy(findings.checkId, findings.title)
+        .orderBy(sql`min(${sevRank})`, desc(count()))
+        .limit(8),
+      db
+        .select({
+          value: assets.value,
+          validTo: sql<string>`${assets.data}->'certificate'->>'validTo'`,
+          trusted: sql<boolean>`(${assets.data}->'certificate'->>'trusted')::boolean`,
+          issuer: sql<string>`${assets.data}->'certificate'->>'issuer'`,
+        })
+        .from(assets)
+        .where(and(eq(assets.ownerId, uid), sql`${assets.data}->'certificate'->>'validTo' is not null`))
+        .orderBy(sql`${assets.data}->'certificate'->>'validTo'`)
+        .limit(8),
+      db.select().from(auditLog).where(eq(auditLog.userId, uid)).orderBy(desc(auditLog.at)).limit(12),
+    ]);
+    const hostMap = new Map<string, Record<string, number>>();
+    for (const r of hostRows) {
+      const m = hostMap.get(r.host) ?? Object.fromEntries(SEVERITIES.map((s) => [s, 0]));
+      m[r.severity] = r.n;
+      hostMap.set(r.host, m);
+    }
+    const weight = (m: Record<string, number>) => SEVERITIES.reduce((acc, s, i) => acc + (m[s] ?? 0) * 10 ** (4 - i), 0);
+    return {
+      hostRisk: [...hostMap.entries()]
+        .map(([h, counts]) => ({ host: h, counts }))
+        .sort((a, b) => weight(b.counts) - weight(a.counts))
+        .slice(0, 10),
+      topChecks: checkRows.map((r) => ({ checkId: r.checkId, title: r.title, severity: SEVERITIES[(r.worst ?? 5) - 1] ?? "info", count: r.n, hosts: r.hosts })),
+      certificates: certRows,
+      activity: activity.map((a) => ({ id: a.id, at: a.at, action: a.action, target: a.target, details: a.details })),
     };
   });
 

@@ -149,6 +149,19 @@ describe("scan lifecycle", () => {
     expect((await as(t.app, s).get("/api/reports/scans/00000000-0000-4000-8000-000000000000")).statusCode).toBe(404);
   });
 
+  it("serves finding facets and intelligence aggregates scoped to the owner", async () => {
+    const facets = (await as(t.app, s).get(`/api/findings/facets?scopeId=${scopeId}`)).json();
+    expect(facets.byStatus.open).toBeGreaterThan(0);
+    expect(facets.openBySeverity).toHaveProperty("critical");
+    const intel = (await as(t.app, s).get("/api/overview/intel")).json();
+    expect(intel.hostRisk.length).toBeGreaterThan(0);
+    expect(intel.hostRisk[0].counts).toHaveProperty("high");
+    expect(intel.topChecks[0]).toMatchObject({ checkId: expect.any(String), count: expect.any(Number) });
+    expect(intel.activity.length).toBeGreaterThan(0);
+    const scan = (await as(t.app, s).get(`/api/scans/${firstScanId}`)).json();
+    expect(scan.scopeName).toBe("Lab");
+  });
+
   it("serves an overview with real aggregates", async () => {
     const o = (await as(t.app, s).get("/api/overview")).json();
     expect(o.assets.total).toBeGreaterThanOrEqual(3);

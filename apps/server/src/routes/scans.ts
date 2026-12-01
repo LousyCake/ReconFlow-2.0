@@ -57,13 +57,14 @@ export function registerScanRoutes(api: FastifyInstance, ctx: AppContext): void 
   api.get<{ Params: { id: string } }>("/api/scans/:id", async (req, reply) => {
     const scan = await own(req.params.id, req.user!.id);
     if (!scan) return reply.code(404).send(notFound);
+    const [scope] = await db.select({ name: scopes.name, rootDomains: scopes.rootDomains }).from(scopes).where(eq(scopes.id, scan.scopeId));
     const [job] = await db
       .select({ attempts: jobs.attempts, status: jobs.status, lastError: jobs.lastError })
       .from(jobs)
       .where(eq(jobs.scanId, scan.id))
       .orderBy(desc(jobs.createdAt))
       .limit(1);
-    return { ...scan, job: job ?? null };
+    return { ...scan, scopeName: scope?.name ?? null, scopeDomains: scope?.rootDomains ?? [], job: job ?? null };
   });
 
   api.post<{ Params: { id: string } }>("/api/scans/:id/cancel", async (req, reply) => {
