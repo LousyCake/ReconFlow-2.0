@@ -127,6 +127,28 @@ describe("scan lifecycle", () => {
     expect(after.status).toBe("accepted_risk");
   });
 
+  it("exports JSON, CSV and PDF reports without secret values", async () => {
+    const json = await as(t.app, s).get(`/api/reports/scans/${firstScanId}?format=json`);
+    expect(json.statusCode).toBe(200);
+    const r = json.json();
+    expect(r.scope.authorizationNote).toMatch(/approved/);
+    expect(r.methodology.length).toBeGreaterThan(1);
+    expect(r.limitations.length).toBeGreaterThan(2);
+    expect(r.findings.some((f: { checkId: string }) => f.checkId === "exposure.env-file")).toBe(true);
+    expect(json.body).not.toContain("lab-secret-value");
+
+    const csv = await as(t.app, s).get(`/api/reports/scans/${firstScanId}?format=csv`);
+    expect(csv.headers["content-type"]).toMatch(/text\/csv/);
+    expect(csv.body.split("\r\n")[0]).toMatch(/^severity,confidence,title/);
+    expect(csv.body).not.toContain("lab-secret-value");
+
+    const pdf = await as(t.app, s).get(`/api/reports/scans/${firstScanId}?format=pdf`);
+    expect(pdf.headers["content-type"]).toBe("application/pdf");
+    expect(pdf.rawPayload.subarray(0, 5).toString()).toBe("%PDF-");
+
+    expect((await as(t.app, s).get("/api/reports/scans/00000000-0000-4000-8000-000000000000")).statusCode).toBe(404);
+  });
+
   it("serves an overview with real aggregates", async () => {
     const o = (await as(t.app, s).get("/api/overview")).json();
     expect(o.assets.total).toBeGreaterThanOrEqual(3);
