@@ -3,6 +3,7 @@ import { isHostInScope, type NormalizedScope } from "../net/scope.js";
 import { mapLimit, throwIfCancelled } from "../util/concurrency.js";
 import type { AssetStatus, FindingInput, Relation } from "../model/types.js";
 import { queryAll, type DnsClient, type DnsRecordSet, type RecordType } from "./dns.js";
+export type { RecordType };
 import { DEFAULT_WORDLIST, fetchCrtSh, type SourceResult } from "./sources.js";
 import { detectWildcard, matchesWildcard, type WildcardProfile } from "./wildcard.js";
 
@@ -29,6 +30,8 @@ export interface DiscoveredHost {
   blockedAddresses: string[];
   wildcard: boolean;
   relations: Relation[];
+  /** Record types whose lookup failed; absence of those records is unknown, not confirmed. */
+  dnsFailures: RecordType[];
 }
 
 export interface DiscoveryResult {
@@ -83,14 +86,29 @@ export async function discoverAssets(scope: NormalizedScope, opts: DiscoveryOpti
   }
 
   throwIfCancelled(signal);
-  const wildcards = await Promise.all(roots.map((r) => detectWildcard(dns, r)));
+  let dnsFailures = 0;
+  let lastDnsError = "";
+  const noteFailure = (err: unknown) => {
+    dnsFailures++;
+    lastDnsError = (err as { code?: string }).code ?? (err as Error).message;
+  };
+  // Wildcard probes must not abort discovery if the resolver misbehaves.
+  const tolerantDns: DnsClient = {
+    query: (h, t) =>
+      dns.query(h, t).catch((err: unknown) => {
+        noteFailure(err);
+        return [];
+      }),
+  };
+  const wildcards = await Promise.all(roots.map((r) => detectWildcard(tolerantDns, r)));
   const wildcardFor = (host: string) => {
     const root = parentOf(host, roots);
     return root ? wildcards.find((w) => w.zone === root) : undefined;
   };
 
   const resolveHost = async (host: string): Promise<DiscoveredHost> => {
-    const records = await queryAll(dns, host, roots.includes(host) ? ROOT_TYPES : HOST_TYPES);
+    const { records, failed } = await queryAll(dns, host, roots.includes(host) ? ROOT_TYPES : HOST_TYPES);
+    failed.forEach(() => noteFailure({ code: dns.health?.().lastError ?? "query failed" }));
     const addresses = [...(records.A ?? []), ...(records.AAAA ?? [])];
     const cnames = records.CNAME ?? [];
     const sources = [...(candidates.get(host) ?? [])];
@@ -122,6 +140,7 @@ export async function discoverAssets(scope: NormalizedScope, opts: DiscoveryOpti
       blockedAddresses,
       wildcard: isWildcard && onlyGuessed,
       relations,
+      dnsFailures: failed,
     };
   };
 
@@ -165,21 +184,41 @@ export async function discoverAssets(scope: NormalizedScope, opts: DiscoveryOpti
   for (const root of roots) {
     throwIfCancelled(signal);
     const rootHost = results.get(root);
-    const dmarc = await dns.query(`_dmarc.${root}`, "TXT");
-    findings.push(...emailSecurityFindings(root, rootHost?.records.TXT ?? [], rootHost?.records.MX ?? [], dmarc));
+    let dmarc: string[] | null;
+    try {
+      dmarc = await dns.query(`_dmarc.${root}`, "TXT");
+    } catch (err) {
+      noteFailure(err);
+      dmarc = null;
+    }
+    // Unknown (failed lookup) is not the same as "no record": never report missing SPF/DMARC on a failed query.
+    const txt = rootHost && !rootHost.dnsFailures.includes("TXT") ? (rootHost.records.TXT ?? []) : null;
+    findings.push(...emailSecurityFindings(root, txt, rootHost?.records.MX ?? [], dmarc));
+  }
+  if (dnsFailures > 0) {
+    sourceErrors.push({
+      source: "dns",
+      error: `${dnsFailures} DNS lookup(s) failed (${lastDnsError}). Results may be incomplete; set RECONFLOW_DNS_SERVERS if your system resolver is unreachable.`,
+    });
   }
   return { hosts, wildcards, sourceErrors, findings, truncated };
 }
 
-/** SPF / DMARC posture of a root domain from its TXT records. */
-export function emailSecurityFindings(root: string, txt: string[], mx: string[], dmarcTxt: string[]): FindingInput[] {
+/**
+ * SPF / DMARC posture of a root domain from its TXT records.
+ * Pass `null` for a lookup that failed: the corresponding checks are skipped.
+ */
+export function emailSecurityFindings(root: string, txtOrNull: string[] | null, mx: string[], dmarcTxt: string[] | null): FindingInput[] {
   const out: FindingInput[] = [];
+  const txt = txtOrNull ?? [];
   const spf = txt.filter((t) => /^v=spf1\b/i.test(t.trim()));
-  const dmarc = dmarcTxt.find((t) => /^v=DMARC1\b/i.test(t.trim()));
+  const dmarc = (dmarcTxt ?? []).find((t) => /^v=DMARC1\b/i.test(t.trim()));
   const base = { asset: root, confidence: "confirmed" as const, detectionMethod: "DNS TXT lookup" };
   const sendsMail = mx.length > 0;
 
-  if (spf.length === 0) {
+  if (txtOrNull === null) {
+    // TXT lookup failed: SPF posture unknown.
+  } else if (spf.length === 0) {
     out.push({
       ...base,
       checkId: "email.spf-missing",
@@ -214,7 +253,9 @@ export function emailSecurityFindings(root: string, txt: string[], mx: string[],
     });
   }
 
-  if (!dmarc) {
+  if (dmarcTxt === null) {
+    // _dmarc lookup failed: DMARC posture unknown.
+  } else if (!dmarc) {
     out.push({
       ...base,
       checkId: "email.dmarc-missing",

@@ -21,7 +21,9 @@ const handle = await openDatabase(
 );
 const ctx: AppContext = { db: handle.db, cfg };
 const app = await buildApp(ctx);
-const worker = cfg.RECONFLOW_WORKER ? new ScanWorker(handle.db, app.log) : undefined;
+const worker = cfg.RECONFLOW_WORKER
+  ? new ScanWorker(handle.db, app.log, cfg.RECONFLOW_DNS_SERVERS.length ? { dnsServers: cfg.RECONFLOW_DNS_SERVERS } : {})
+  : undefined;
 ctx.worker = worker; // routes read ctx.worker at request time (in-process cancellation)
 
 const shutdown = async (signal: string) => {

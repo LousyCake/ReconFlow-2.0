@@ -28,6 +28,8 @@ export interface RunnerDeps {
   passiveSource?: (domain: string, signal?: AbortSignal) => Promise<SourceResult>;
   httpPorts?: { http?: number; https?: number };
   tlsPort?: number;
+  /** Resolver IPs for the system DNS client (ignored when `dns` is injected). */
+  dnsServers?: string[];
 }
 
 export async function runScan(db: Db, scanId: string, signal: AbortSignal, deps: RunnerDeps = {}): Promise<void> {
@@ -46,7 +48,7 @@ export async function runScan(db: Db, scanId: string, signal: AbortSignal, deps:
   });
   const ref: ScanRef = { id: scan.id, ownerId: scan.ownerId, scopeId: scan.scopeId };
   const resolver = deps.resolver ?? systemResolver;
-  const dns = deps.dns ?? createSystemDnsClient();
+  const dns = deps.dns ?? createSystemDnsClient(deps.dnsServers?.length ? { servers: deps.dnsServers } : {});
 
   let lastWrite = 0;
   const progress = async (pct: number, stage: string, force = false) => {

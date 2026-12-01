@@ -109,6 +109,37 @@ describe("discoverAssets", () => {
   });
 });
 
+describe("resolver failures", () => {
+  const failing = (types: string[]) => {
+    const base = fakeDns({ "example.com": { A: ["93.184.215.14"] }, "www.example.com": { A: ["93.184.215.15"] } });
+    return {
+      query: async (h: string, t: Parameters<typeof base.query>[1]) => {
+        if (types.includes(t)) throw Object.assign(new Error("refused"), { code: "ECONNREFUSED" });
+        return base.query(h, t);
+      },
+    };
+  };
+
+  it("continues discovery and reports DNS failures instead of failing the scan", async () => {
+    const res = await discoverAssets(scope, { dns: failing(["MX", "NS"]), passiveSource: noPassive, wordlist: ["www"] });
+    expect(res.hosts.map((h) => h.hostname)).toEqual(["example.com", "www.example.com"]);
+    expect(res.sourceErrors.find((e) => e.source === "dns")?.error).toMatch(/DNS lookup\(s\) failed/);
+  });
+
+  it("never reports missing SPF/DMARC when TXT lookups failed", async () => {
+    const res = await discoverAssets(scope, { dns: failing(["TXT"]), passiveSource: noPassive, bruteforce: false });
+    expect(res.findings.filter((f) => f.checkId.startsWith("email."))).toEqual([]);
+  });
+
+  it("system client falls back to the OS resolver for addresses when the configured resolver is unreachable", async () => {
+    const { createSystemDnsClient } = await import("../src/index.js");
+    const client = createSystemDnsClient({ servers: ["127.0.0.1:9"], timeoutMs: 500, tries: 1 });
+    expect(await client.query("localhost", "A")).toContain("127.0.0.1");
+    expect(client.health!().fallbacks).toBeGreaterThan(0);
+    await expect(client.query("localhost", "TXT")).rejects.toMatchObject({ name: "DnsQueryError" });
+  });
+});
+
 describe("email security", () => {
   it("flags missing SPF and DMARC with higher severity when the domain receives mail", () => {
     const f = emailSecurityFindings("example.com", [], ["10 mx.example.com"], []);

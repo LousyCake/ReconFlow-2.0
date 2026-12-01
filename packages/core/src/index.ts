@@ -18,7 +18,16 @@ export {
 export { safeFetch, type SafeFetchOptions, type SafeFetchResult, type RedirectHop } from "./net/safe-fetch.js";
 export * from "./model/types.js";
 export { mapLimit, throwIfCancelled, sleep } from "./util/concurrency.js";
-export { createSystemDnsClient, queryAll, type DnsClient, type DnsRecordSet, type RecordType } from "./discovery/dns.js";
+export {
+  createSystemDnsClient,
+  queryAll,
+  DnsQueryError,
+  type DnsClient,
+  type DnsHealth,
+  type DnsRecordSet,
+  type RecordType,
+  type QueryResult,
+} from "./discovery/dns.js";
 export { detectWildcard, matchesWildcard, type WildcardProfile } from "./discovery/wildcard.js";
 export { DEFAULT_WORDLIST, fetchCrtSh, parseCrtShJson, type SourceResult } from "./discovery/sources.js";
 export { findingKey, exposureScore, highestSeverity, severityRank, dedupeFindings } from "./model/findings.js";
