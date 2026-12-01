@@ -165,13 +165,12 @@ export function registerDataRoutes(api: FastifyInstance, { db }: AppContext): vo
   api.get("/api/audit", async (req) => {
     const q = z.object(Page).parse(req.query);
     // Single-operator today: show the caller's own events plus anonymous auth failures.
-    return db
-      .select()
-      .from(auditLog)
-      .where(or(eq(auditLog.userId, req.user!.id), sql`${auditLog.userId} is null`))
-      .orderBy(desc(auditLog.at))
-      .limit(q.limit)
-      .offset(q.offset);
+    const where = or(eq(auditLog.userId, req.user!.id), sql`${auditLog.userId} is null`);
+    const [items, [total]] = await Promise.all([
+      db.select().from(auditLog).where(where).orderBy(desc(auditLog.at)).limit(q.limit).offset(q.offset),
+      db.select({ n: count() }).from(auditLog).where(where),
+    ]);
+    return { total: total!.n, items };
   });
 
   // ---------- Settings ----------

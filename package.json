@@ -15,8 +15,11 @@
     "scripts":  {
                     "test":  "vitest run",
                     "test:watch":  "vitest",
-                    "typecheck":  "tsc -p packages/core --noEmit \u0026\u0026 tsc -p packages/db --noEmit \u0026\u0026 tsc -p apps/server --noEmit",
-                    "check":  "npm run typecheck \u0026\u0026 npm test"
+                    "typecheck":  "tsc -p packages/core --noEmit \u0026\u0026 tsc -p packages/db --noEmit \u0026\u0026 tsc -p apps/server --noEmit \u0026\u0026 tsc -p apps/web --noEmit",
+                    "check":  "npm run typecheck \u0026\u0026 npm test",
+                    "build":  "npm run build -w @reconflow/web",
+                    "dev":  "npm run dev -w @reconflow/server",
+                    "dev:web":  "npm run dev -w @reconflow/web"
                 },
     "devDependencies":  {
                             "@types/node":  "^22.15.0",
