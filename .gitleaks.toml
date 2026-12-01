@@ -1,0 +1,17 @@
+title = "ReconFlow gitleaks config"
+
+[extend]
+useDefault = true
+
+# The default ruleset misses low-entropy hardcoded keys such as
+# `"x-api-key": "somewordsandnumbers"` (this happened in ReconFlow v1).
+[[rules]]
+id = "hardcoded-api-key-header"
+description = "Hardcoded API key in an HTTP header literal"
+regex = '''(?i)["'](?:x-api-key|apikey|api-key|authorization)["']\s*:\s*["']([^"'\s$`{]{8,})["']'''
+secretGroup = 1
+keywords = ["api-key", "apikey", "authorization"]
+
+[allowlist]
+description = "Test fixtures use obviously fake values"
+paths = ['''(^|/)test/fixtures/''']
