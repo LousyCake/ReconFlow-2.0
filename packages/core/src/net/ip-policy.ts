@@ -1,5 +1,6 @@
 import { isIP } from "node:net";
 import ipaddr from "ipaddr.js";
+import { GuardError } from "./errors.js";
 
 type Addr = ipaddr.IPv4 | ipaddr.IPv6;
 type Cidr = [Addr, number];
@@ -100,7 +101,7 @@ export function parseCidrs(cidrs: readonly string[] = []): Cidr[] {
     try {
       return ipaddr.parseCIDR(c.trim()) as Cidr;
     } catch {
-      throw new Error(`Invalid CIDR in allowlist: ${c}`);
+      throw new GuardError("INVALID_TARGET", `Invalid CIDR in allowlist: ${c}`);
     }
   });
 }

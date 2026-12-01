@@ -1,26 +1,32 @@
 {
-  "name": "reconflow",
-  "version": "0.1.0",
-  "private": true,
-  "description": "Local-first attack surface intelligence platform for authorized assessments",
-  "license": "MIT",
-  "type": "module",
-  "engines": {
-    "node": ">=22.12"
-  },
-  "workspaces": [
-    "packages/*"
-  ],
-  "scripts": {
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "typecheck": "tsc -p packages/core --noEmit",
-    "check": "npm run typecheck && npm test"
-  },
-  "devDependencies": {
-    "@types/node": "^22.15.0",
-    "selfsigned": "^2.4.1",
-    "typescript": "~5.9.3",
-    "vitest": "^3.2.4"
-  }
+    "name":  "reconflow",
+    "version":  "0.1.0",
+    "private":  true,
+    "description":  "Local-first attack surface intelligence platform for authorized assessments",
+    "license":  "MIT",
+    "type":  "module",
+    "engines":  {
+                    "node":  "\u003e=22.12"
+                },
+    "workspaces":  [
+                       "packages/*",
+                       "apps/*"
+                   ],
+    "scripts":  {
+                    "test":  "vitest run",
+                    "test:watch":  "vitest",
+                    "typecheck":  "tsc -p packages/core --noEmit \u0026\u0026 tsc -p packages/db --noEmit \u0026\u0026 tsc -p apps/server --noEmit",
+                    "check":  "npm run typecheck \u0026\u0026 npm test"
+                },
+    "devDependencies":  {
+                            "@types/node":  "^22.15.0",
+                            "@types/pdfkit":  "^0.17.7",
+                            "@types/pg":  "^8.23.1",
+                            "drizzle-kit":  "^0.31.11",
+                            "esbuild":  "^0.25.12",
+                            "selfsigned":  "^2.4.1",
+                            "tsx":  "^4.23.15",
+                            "typescript":  "~5.9.3",
+                            "vitest":  "^3.2.4"
+                        }
 }

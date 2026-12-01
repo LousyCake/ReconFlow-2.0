@@ -1,0 +1,28 @@
+import { resolve } from "node:path";
+import { openDatabase } from "@reconflow/db";
+import { buildApp, type AppContext } from "./app.js";
+import { loadConfig } from "./config.js";
+import { ScanWorker } from "./worker.js";
+
+const cfg = loadConfig();
+const handle = await openDatabase(
+  cfg.DATABASE_URL ? { databaseUrl: cfg.DATABASE_URL } : { dataDir: resolve(cfg.RECONFLOW_DATA_DIR, "pglite") },
+);
+const ctx: AppContext = { db: handle.db, cfg };
+const app = await buildApp(ctx);
+const worker = cfg.RECONFLOW_WORKER ? new ScanWorker(handle.db, app.log) : undefined;
+ctx.worker = worker; // routes read ctx.worker at request time (in-process cancellation)
+
+const shutdown = async (signal: string) => {
+  app.log.info({ signal }, "shutting down");
+  await worker?.stop();
+  await app.close();
+  await handle.close();
+  process.exit(0);
+};
+process.on("SIGINT", () => void shutdown("SIGINT"));
+process.on("SIGTERM", () => void shutdown("SIGTERM"));
+
+await app.listen({ host: cfg.RECONFLOW_HOST, port: cfg.RECONFLOW_PORT });
+app.log.info({ db: handle.kind }, `ReconFlow listening on http://${cfg.RECONFLOW_HOST}:${cfg.RECONFLOW_PORT}`);
+await worker?.start();
