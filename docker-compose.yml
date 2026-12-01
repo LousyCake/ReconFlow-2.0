@@ -43,6 +43,7 @@ services:
       RECONFLOW_HOST: 0.0.0.0
       RECONFLOW_ALLOW_REMOTE: "true"
       RECONFLOW_SECURE_COOKIES: "false"
+      RECONFLOW_DNS_SERVERS: ${RECONFLOW_DNS_SERVERS:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     ports:
       - "127.0.0.1:${RECONFLOW_PORT:-8787}:8787"

@@ -40,6 +40,11 @@ export const splitList = (s: string) =>
 /** Host part of an asset identifier ("www.example.com:443" -> "www.example.com"). */
 export const hostOf = (asset: string) => asset.split(":")[0] ?? asset;
 
+const MODULE_LABEL: Record<string, string> = { http: "HTTP checks", tls: "TLS inspection", ports: "port scan" };
+/** Note explaining which modules a scan diff could not compare. */
+export const notComparedNote = (mods: string[] | undefined) =>
+  mods?.length ? `Not compared: ${mods.map((m) => MODULE_LABEL[m] ?? m).join(", ")} (ran in only one of the two scans)` : null;
+
 /** Human-readable audit action. */
 export const describeAction = (action: string) =>
   ({

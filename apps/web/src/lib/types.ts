@@ -194,6 +194,8 @@ export interface AuditEntry {
 export interface ScanDiff {
   scanId: string;
   baseScanId: string | null;
+  /** Optional modules that ran in only one of the two scans; their results are excluded from the diff. */
+  notCompared?: ("http" | "tls" | "ports")[];
   newAssets: { id: string; kind: string; value: string; status: string }[];
   disappearedAssets: { id: string; kind: string; value: string; status: string }[];
   newFindings: { id: string; title: string; severity: Severity; asset: string; status: string }[];

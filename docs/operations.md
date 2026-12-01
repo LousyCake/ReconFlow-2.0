@@ -46,10 +46,49 @@ password hashes), so store them like secrets.
 
 ### Docker Compose (PostgreSQL)
 
+The dump is written inside the container and copied out with `docker compose cp`. Do **not**
+use `pg_dump … > file` from Windows PowerShell 5.1: its `>` redirection re-encodes the binary
+dump as UTF-16 text and silently corrupts it.
+
 ```bash
-docker compose exec -T db pg_dump -U reconflow -Fc reconflow > reconflow.dump
-docker compose exec -T db pg_restore -U reconflow -d reconflow --clean --if-exists < reconflow.dump
+# Backup
+docker compose exec -T db sh -c 'pg_dump -U reconflow -Fc reconflow > /tmp/reconflow.dump'
+docker compose cp db:/tmp/reconflow.dump ./reconflow-YYYY-MM-DD.dump
+docker compose exec -T db rm /tmp/reconflow.dump
+
+# Verify a backup without touching the live database (restore into a scratch database)
+docker compose cp ./reconflow-YYYY-MM-DD.dump db:/tmp/check.dump
+docker compose exec -T db sh -c 'createdb -U reconflow restore_check && pg_restore -U reconflow -d restore_check --no-owner /tmp/check.dump'
+docker compose exec -T db psql -U reconflow -d restore_check -c 'select count(*) from findings'
+docker compose exec -T db sh -c 'dropdb -U reconflow restore_check && rm /tmp/check.dump'
+
+# Restore over the live database (destructive: stop the app first)
+docker compose stop app
+docker compose cp ./reconflow-YYYY-MM-DD.dump db:/tmp/restore.dump
+docker compose exec -T db pg_restore -U reconflow -d reconflow --clean --if-exists --no-owner /tmp/restore.dump
+docker compose start app
 ```
+
+The `reconflow_db-data` volume survives `docker compose down`; only `down -v` deletes it.
+
+### Single container (embedded database in a volume)
+
+```bash
+docker stop reconflow                     # the CLI refuses while the server holds the data lock
+docker run --rm -v reconflow-data:/data reconflow:local node dist/backup.mjs backup /data/backup.tar.gz
+docker start reconflow
+```
+
+Restore into a new volume and start a container on it:
+
+```bash
+docker run --rm -v reconflow-data:/src:ro -v reconflow-restored:/data --entrypoint sh reconflow:local \
+  -c "cp /src/backup.tar.gz /tmp/b.tar.gz && node dist/backup.mjs restore /tmp/b.tar.gz"
+```
+
+The data lock records the host/container name and is heartbeated every 10 s, so it is honoured
+across containers sharing a volume (each has its own PID namespace). A lock whose holder
+crashed becomes stale after 30 s.
 
 ## Upgrades and migrations
 
@@ -60,7 +99,11 @@ To change the schema, edit `packages/db/src/schema.ts` and run `npm run generate
 
 | Symptom | Cause / fix |
 |---|---|
-| `Data directory … is in use` | Another server or CLI holds the lock. Stop it. A lock left by a crashed process is cleared automatically |
+| `Data directory … is in use` | Another server or CLI holds the lock. Stop it. A lock left by a crashed process is cleared automatically (immediately on the same host, after 30 s across containers) |
+| Compose: `Bind for 127.0.0.1:8787 failed: port is already allocated` | A native instance (or another app) uses the port. Set `RECONFLOW_PORT=8788` in `.env` |
+| Compose: `POSTGRES_PASSWORD … Set POSTGRES_PASSWORD in .env` | `.env` missing or the variable empty. See README, Option B |
+| Changing `POSTGRES_PASSWORD` after first start has no effect | PostgreSQL only reads it when initialising an empty volume. Change it with `ALTER USER reconflow PASSWORD …` inside the db container, then update `.env` |
+| `docker` not found after installing Docker Desktop | Open a new terminal (the installer updates PATH for new sessions only) |
 | `Refusing to bind to …` | Non-loopback host without `RECONFLOW_ALLOW_REMOTE=true` (intentional) |
 | Scan finds only the root domain | crt.sh may be down (see the scan notes) or the domain has few public names; enable the DNS wordlist |
 | Hosts listed but "not probed" | They resolve to private/reserved addresses. Allowlist the lab range on the scope only if you own it |

@@ -41,7 +41,8 @@ and ReconFlow makes outbound DNS, HTTP, TLS and TCP connections to assets inside
 | T13 | Service exposed to the LAN | Server refuses non-loopback bind by default; Compose publishes on 127.0.0.1 only; DB on an internal network | `config.ts`, `docker-compose.yml` |
 | T14 | XSS in UI from hostile target data | React escaping, no `dangerouslySetInnerHTML`; CSP `script-src 'self'`; `frame-ancestors 'none'` | `api-security.test.ts` (headers) |
 | T15 | Secrets committed to the repository | `.gitignore`, custom gitleaks rule, CI full-history scan | CI |
-| T16 | Concurrent access corrupting the embedded DB | Data-directory lock shared by the server and the backup/restore CLI | Manual test (docs/operations.md) |
+| T16 | Concurrent access corrupting the embedded DB | Data-directory lock shared by server and backup/restore CLI; records host + pid and is heartbeated, so it holds across containers sharing a volume (separate PID namespaces) | `config-lock.test.ts`; verified with two containers on one volume |
+| T17 | Container breakout / lateral movement from the scanner | Non-root user, read-only rootfs, all capabilities dropped, no-new-privileges, resource limits; DB on an internal network with no published port; SSRF guard blocks the DB container's address | Verified on a running Compose stack |
 
 ## Residual risks and limitations
 

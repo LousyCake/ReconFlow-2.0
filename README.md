@@ -7,8 +7,8 @@ inventories them over time, and reports evidence-backed exposures: misconfigured
 services, exposed sensitive files, TLS problems, risky open ports and weak email
 authentication. It runs entirely on your machine: no paid APIs, no cloud services, no telemetry.
 
-> Status: **v0.1, pre-release.** Built and tested on Windows 11 (Node 22/24). Docker Compose
-> deployment is provided and built in CI; see [Known limitations](#known-limitations).
+> Status: **v0.1, pre-release.** Built and tested on Windows 11 (Node 22/24) and in Docker
+> (Linux containers); see [Known limitations](#known-limitations).
 
 ## Features
 
@@ -41,14 +41,70 @@ Open http://127.0.0.1:8787 and create the operator account.
 
 For UI development with hot reload run `npm run dev` and `npm run dev:web` together, then open http://127.0.0.1:5173.
 
-### Option B: Docker Compose (PostgreSQL)
+### Option B: Docker Compose (PostgreSQL), recommended
+
+Requires Docker Desktop (WSL 2 backend on Windows) or Docker Engine with Compose v2.
+Verified on Docker Desktop 4.101 / Engine 29.10 / Compose 5.8.
+
+1. Create `.env` with a random database password (the file is git-ignored):
+
+   ```powershell
+   # Windows PowerShell
+   $pw = node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"
+   Copy-Item .env.example .env
+   (Get-Content .env) -replace '^POSTGRES_PASSWORD=.*', "POSTGRES_PASSWORD=$pw" | Set-Content .env
+   ```
+
+   ```bash
+   # macOS / Linux
+   cp .env.example .env
+   sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -base64 24 | tr '+/' '-_' | tr -d '=')/" .env
+   ```
+
+2. Build and start:
+
+   ```bash
+   docker compose up -d --build
+   docker compose ps            # both services should report (healthy)
+   ```
+
+3. Open http://127.0.0.1:8787 (or the `RECONFLOW_PORT` you set) and create the operator account.
+
+| Command | Effect |
+|---|---|
+| `docker compose logs -f app` | Structured JSON logs (cookies and CSRF headers redacted) |
+| `docker compose restart` | Restart; sessions and data are kept |
+| `docker compose down` | Stop and remove containers; **the `reconflow_db-data` volume is kept** |
+| `docker compose up -d --build` | Upgrade after pulling new code; migrations run automatically |
+| `docker compose down -v` | ⚠ Also deletes the database volume |
+
+What the deployment guarantees (each item was checked on a running stack):
+
+- The app is published on **127.0.0.1 only**; it is unreachable from the LAN.
+- PostgreSQL has **no published port** and sits on an `internal` network with no internet access.
+- The app container runs as `node` (UID 1000) with a read-only root filesystem, all Linux
+  capabilities dropped, `no-new-privileges`, and memory, CPU and PID limits.
+- No secrets are baked into the image; the database password comes only from `.env`.
+- Scans run from the container with the same SSRF guard: a target name resolving to the
+  database container's address is inventoried but never probed.
+
+If port 8787 is already used (for example by a native instance), set `RECONFLOW_PORT=8788` in `.env`.
+If scan notes report DNS failures, set `RECONFLOW_DNS_SERVERS=1.1.1.1` (or your resolver) in `.env`.
+
+Backup and restore: see [operations](docs/operations.md#backup-and-recovery).
+
+### Option C: single container (embedded database)
 
 ```bash
-cp .env.example .env                # set POSTGRES_PASSWORD
-docker compose up -d --build
+docker build -t reconflow:local .
+docker run -d --name reconflow -p 127.0.0.1:8787:8787 \
+  -e RECONFLOW_HOST=0.0.0.0 -e RECONFLOW_ALLOW_REMOTE=true \
+  -v reconflow-data:/data --read-only --tmpfs /tmp --cap-drop ALL \
+  --security-opt no-new-privileges reconflow:local
 ```
 
-Open http://127.0.0.1:8787. The database has no published port and sits on an internal network.
+`RECONFLOW_HOST=0.0.0.0` is needed *inside* the container so the published port works; exposure
+is limited by `-p 127.0.0.1:…`. Never publish with `-p 8787:8787`, which binds every host interface.
 
 ## How it works
 
@@ -92,7 +148,7 @@ The tests run against real servers and a real PostgreSQL engine (in-memory PGlit
 - Single operator account today (the schema and authorization checks are already per-owner).
 - No authenticated scanning, crawling, vulnerability-version matching or exploitation, by design.
 - Port scanning is TCP connect only, with passive banners.
-- The Docker image is built and smoke-tested in CI; the development machine did not have Docker available.
+- The Docker deployment was verified locally on Docker Desktop (Windows, WSL 2); other hosts are covered by CI.
 - Passive discovery depends on crt.sh availability; failures are reported, not hidden.
 
 ## Responsible use

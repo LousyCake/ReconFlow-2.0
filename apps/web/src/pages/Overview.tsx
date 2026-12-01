@@ -5,7 +5,7 @@ import { Link } from "react-router";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Button, Empty, ErrorBanner, Loading, Mono, PageBody, PageHeader, Panel, ProgressBar, ScanStatusMark, SEV_HEX, SEV_TEXT, SeverityBar, SeverityMeter, Time } from "../components/ui";
 import { api } from "../lib/api";
-import { daysUntil, describeAction, fmtStamp } from "../lib/format";
+import { daysUntil, describeAction, fmtStamp, notComparedNote } from "../lib/format";
 import { isActive } from "../lib/hooks";
 import { emptySeverityCounts, SEVERITIES, type Intel, type Overview, type ScanDiff, type Severity } from "../lib/types";
 
@@ -258,8 +258,10 @@ function Changes({ diff }: { diff: ScanDiff }) {
     { label: "New assets", tone: "text-signal", items: diff.newAssets.map((a) => ({ id: a.id, label: a.value, sub: a.kind, to: `/assets?id=${a.id}` })) },
     { label: "Disappeared assets", tone: "text-fg-2", items: diff.disappearedAssets.map((a) => ({ id: a.id, label: a.value, sub: a.kind, to: `/assets?id=${a.id}` })) },
   ];
+  const note = notComparedNote(diff.notCompared);
   return (
     <div>
+      {note && <p className="border-b border-line/70 px-4 py-2 text-[11px] text-fg-3">{note}</p>}
       {blocks.map((b) => (
         <div key={b.label} className="border-b border-line/70 px-4 py-2 last:border-b-0">
           <div className="mb-1 flex items-center justify-between text-xs">

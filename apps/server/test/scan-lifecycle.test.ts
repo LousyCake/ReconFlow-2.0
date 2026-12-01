@@ -110,6 +110,17 @@ describe("scan lifecycle", () => {
     expect(diff.newFindings).toEqual([]);
   });
 
+  it("diff does not report findings of a module that did not run as fixed", async () => {
+    // Scan with HTTP disabled: HTTP findings were not checked, so they must not appear as "no longer detected".
+    const noHttp = await runScan({ modules: { passive: false, bruteforce: false, http: false, tls: false, ports: false } });
+    const diff = (await as(t.app, s).get(`/api/scans/${noHttp.id}/diff`)).json();
+    expect(diff.notCompared).toContain("http");
+    expect(diff.fixedFindings.filter((f: { title: string }) => /HTTPS|header|exposed/i.test(f.title))).toEqual([]);
+    // And the findings themselves stay open (auto-resolve already respects modules).
+    const env = (await as(t.app, s).get(`/api/findings?scopeId=${scopeId}&q=no-https`)).json();
+    expect(env.items.every((f: { status: string }) => f.status === "open")).toBe(true);
+  });
+
   it("reopens a finding that regresses", async () => {
     exposeEnv = true;
     await runScan();

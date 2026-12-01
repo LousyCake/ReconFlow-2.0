@@ -22,7 +22,7 @@ import {
   useToast,
 } from "../components/ui";
 import { api } from "../lib/api";
-import { fmtDate, fmtDuration } from "../lib/format";
+import { fmtDate, fmtDuration, notComparedNote } from "../lib/format";
 import { isActive } from "../lib/hooks";
 import { emptySeverityCounts, SEVERITIES, type Scan, type ScanDiff, type Severity } from "../lib/types";
 import { ModuleStrip } from "./Scans";
@@ -179,12 +179,15 @@ export function ScanDetailPage() {
                 ) : diff.data && !diff.data.baseScanId ? (
                   <Empty compact title="First completed scan of this scope">Later scans list what appeared and what was fixed here.</Empty>
                 ) : diff.data ? (
+                  <>
+                  {notComparedNote(diff.data.notCompared) && <p className="border-b border-line/70 px-4 py-2 text-[11px] text-fg-3">{notComparedNote(diff.data.notCompared)}</p>}
                   <div className="grid md:grid-cols-2 md:divide-x md:divide-line">
                     <DiffList title="New findings" tone="text-sev-high" items={diff.data.newFindings.map((f) => ({ key: f.id, to: `/findings?id=${f.id}&status=all`, sev: f.severity, label: f.title, sub: f.asset }))} />
                     <DiffList title="No longer detected" tone="text-ok" items={diff.data.fixedFindings.map((f) => ({ key: f.id, to: `/findings?id=${f.id}&status=all`, sev: f.severity, label: f.title, sub: f.asset }))} />
                     <DiffList title="New assets" tone="text-signal" items={diff.data.newAssets.map((a) => ({ key: a.id, to: `/assets?id=${a.id}`, label: a.value, sub: a.kind }))} />
                     <DiffList title="Disappeared assets" tone="text-fg-2" items={diff.data.disappearedAssets.map((a) => ({ key: a.id, to: `/assets?id=${a.id}`, label: a.value, sub: a.kind }))} />
                   </div>
+                  </>
                 ) : (
                   <div className="p-4"><ErrorBanner error={diff.error} /></div>
                 )}

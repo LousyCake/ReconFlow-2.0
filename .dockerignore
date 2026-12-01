@@ -1,12 +1,22 @@
+# Never send local data, secrets or backups to the Docker build context.
+# Patterns are anchored at every depth (**/): apps/server/data holds the native
+# embedded database, including password hashes.
+**/data
+**/pglite
+**/*.tar.gz
+**/*.dump
+**/.env
+**/.env.*
+!.env.example
+**/*.pem
+**/*.key
+
+# Generated / irrelevant to the build
 **/node_modules
 **/dist
-data
+**/coverage
 .git
 .github
-.env
-.env.*
-!.env.example
-*.tar.gz
-coverage
+.vscode
+.claude
 docs
-**/test

@@ -5,7 +5,7 @@ import { assets, findings, jobs, scanAssets, scanFindings, scans, scopes } from 
 import type { AppContext } from "../app.js";
 import { audit } from "../audit.js";
 import { cancelQueuedJob, enqueueScan } from "../queue.js";
-import { ScanConfigSchema } from "../scan/config.js";
+import { MODULE_PREFIXES, ScanConfigSchema } from "../scan/config.js";
 import { notFound, uuidParam } from "./index.js";
 
 const CreateScan = z.object({ scopeId: z.string().uuid(), config: ScanConfigSchema.default(ScanConfigSchema.parse({})) });
@@ -119,11 +119,37 @@ export function registerScanRoutes(api: FastifyInstance, ctx: AppContext): void 
     const [curA, curF] = [await assetIds(scan.id), await findingIds(scan.id)];
     const [oldA, oldF] = base ? [await assetIds(base.id), await findingIds(base.id)] : [new Set<string>(), new Set<string>()];
     const minus = (a: Set<string>, b: Set<string>) => [...a].filter((x) => !b.has(x));
-    const loadAssets = (ids: string[]) => (ids.length ? db.select({ id: assets.id, kind: assets.kind, value: assets.value, status: assets.status }).from(assets).where(inArray(assets.id, ids)) : Promise.resolve([]));
-    const loadFindings = (ids: string[]) => (ids.length ? db.select({ id: findings.id, title: findings.title, severity: findings.severity, asset: findings.asset, status: findings.status }).from(findings).where(inArray(findings.id, ids)) : Promise.resolve([]));
+
+    // Only compare what BOTH scans actually checked: a module that ran in one scan but not the
+    // other would otherwise make its results look "new" or "no longer detected".
+    type ModuleKey = "http" | "tls" | "ports";
+    const mods = (s: typeof scan) => ScanConfigSchema.parse(s.config).modules;
+    const cur = mods(scan);
+    const old = base ? mods(base) : cur;
+    const optional: ModuleKey[] = ["http", "tls", "ports"];
+    const compared = new Set<ModuleKey>(optional.filter((m) => cur[m] && old[m]));
+    const notCompared = optional.filter((m) => (cur[m] || old[m]) && !compared.has(m));
+    const findingComparable = (checkId: string) =>
+      MODULE_PREFIXES.discovery.some((p) => checkId.startsWith(p)) || optional.some((m) => compared.has(m) && MODULE_PREFIXES[m].some((p) => checkId.startsWith(p)));
+    const assetComparable = (kind: string, sources: string[]) =>
+      kind !== "service" || (sources.includes("portscan") ? compared.has("ports") : true) && (sources.includes("tls") ? compared.has("tls") : true);
+
+    const loadAssets = async (ids: string[]) =>
+      ids.length
+        ? (await db.select({ id: assets.id, kind: assets.kind, value: assets.value, status: assets.status, sources: assets.sources }).from(assets).where(inArray(assets.id, ids)))
+            .filter((a) => assetComparable(a.kind, a.sources))
+            .map(({ sources: _s, ...a }) => a)
+        : [];
+    const loadFindings = async (ids: string[]) =>
+      ids.length
+        ? (await db.select({ id: findings.id, title: findings.title, severity: findings.severity, asset: findings.asset, status: findings.status, checkId: findings.checkId }).from(findings).where(inArray(findings.id, ids)))
+            .filter((f) => findingComparable(f.checkId))
+            .map(({ checkId: _c, ...f }) => f)
+        : [];
     return {
       scanId: scan.id,
       baseScanId: base?.id ?? null,
+      notCompared,
       newAssets: await loadAssets(minus(curA, oldA)),
       disappearedAssets: await loadAssets(minus(oldA, curA)),
       newFindings: await loadFindings(minus(curF, oldF)),
