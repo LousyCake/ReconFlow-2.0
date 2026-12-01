@@ -19,6 +19,11 @@ export interface SafeFetchOptions {
   /** External cancellation (e.g. operator cancelled the scan). */
   signal?: AbortSignal;
   extraHeaders?: Record<string, string>;
+  /**
+   * Skip certificate verification. Only for analysing a host whose certificate problem has
+   * already been recorded by the TLS inspector; never used to make trust decisions.
+   */
+  insecureTls?: boolean;
 }
 
 export interface RedirectHop {
@@ -122,7 +127,11 @@ export async function safeFetch(rawUrl: string, options: SafeFetchOptions): Prom
   for (;;) {
     const { url, pinned } = validated;
     const agent = new Agent({
-      connect: { lookup: pinnedLookup(pinned), timeout: Math.min(timeoutMs, 5_000) },
+      connect: {
+        lookup: pinnedLookup(pinned),
+        timeout: Math.min(timeoutMs, 5_000),
+        rejectUnauthorized: !options.insecureTls,
+      },
       headersTimeout: timeoutMs,
       bodyTimeout: timeoutMs,
     });

@@ -21,6 +21,23 @@ export { mapLimit, throwIfCancelled, sleep } from "./util/concurrency.js";
 export { createSystemDnsClient, queryAll, type DnsClient, type DnsRecordSet, type RecordType } from "./discovery/dns.js";
 export { detectWildcard, matchesWildcard, type WildcardProfile } from "./discovery/wildcard.js";
 export { DEFAULT_WORDLIST, fetchCrtSh, parseCrtShJson, type SourceResult } from "./discovery/sources.js";
+export { findingKey, exposureScore, highestSeverity, severityRank, dedupeFindings } from "./model/findings.js";
+export { redactSecrets, excerpt } from "./model/redact.js";
+export { analyzeHeaders, header } from "./http/headers.js";
+export { fingerprint, type Technology } from "./http/fingerprint.js";
+export { EXPOSURE_CHECKS, detectCatchAll, runExposureChecks, detectErrorDisclosure, type CatchAllProfile } from "./http/exposure.js";
+export { probeHttp, type HttpProfile, type EndpointSummary, type ProbeOptions } from "./http/probe.js";
+export { inspectTls, tlsFindings, describeCertificate, type CertificateInfo, type TlsResult, type TlsOptions } from "./tls/inspect.js";
+export {
+  DEFAULT_PORTS,
+  MAX_PORTS_PER_HOST,
+  tcpProbe,
+  scanPorts,
+  portFindings,
+  identifyBanner,
+  type PortResult,
+  type PortScanOptions,
+} from "./ports/tcp.js";
 export {
   discoverAssets,
   emailSecurityFindings,
