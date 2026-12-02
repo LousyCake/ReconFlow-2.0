@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ReconFlow 2.0 carousel</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<!-- Each <section class="slide"> is one 1080x1350 page. Screenshots are the real files in docs/screenshots,
+     cropped with --x/--y (origin, source px), --w/--h (size, source px) and --s (scale). -->
+
+<!-- 1 · Title -->
+<section class="slide" id="s1">
+  <div class="top"><span class="brand"><svg viewBox="0 0 34 22"><polyline points="0,14 11,14 15,3 21,20 24,14 34,14" fill="none" stroke="#35d0b0" stroke-width="2.4"/></svg>Open source</span><span>01 / 07</span></div>
+  <div class="shot" style="--w:1200;--h:240;--x:0;--y:0;--s:0.78;margin-top:56px;border-radius:16px">
+    <img src="../../assets/header.svg" alt="ReconFlow header" style="width:936px;left:0;top:0">
+  </div>
+  <h1>ReconFlow <span class="acc">2.0</span></h1>
+  <p class="lede">Local-first attack surface intelligence for <b>authorized</b> security assessments. Discover assets, verify exposures, inspect TLS and services, and triage evidence-backed findings.</p>
+  <div class="visual" style="margin-top:48px">
+    <div class="chips">
+      <span class="chip acc">v0.1.0-rc.1</span>
+      <span class="chip">MIT licensed</span>
+      <span class="chip">self-hosted</span>
+      <span class="chip">binds to 127.0.0.1</span>
+      <span class="chip">no telemetry</span>
+      <span class="chip">no paid APIs</span>
+      <span class="chip">TypeScript · Postgres · React</span>
+    </div>
+    <ol class="index">
+      <li><span>02</span>What's exposed</li>
+      <li><span>03</span>Architecture</li>
+      <li><span>04</span>Discovery</li>
+      <li><span>05</span>Findings</li>
+      <li><span>06</span>Containment</li>
+      <li><span>07</span>Verification</li>
+    </ol>
+  </div>
+  <div class="foot"><span>github.com/LousyCake/ReconFlow-2.0</span><span style="color:var(--accent)">swipe →</span></div>
+</section>
+
+<!-- 2 · Overview -->
+<section class="slide" id="s2">
+  <div class="top"><span class="brand">Overview</span><span>02 / 07</span></div>
+  <h1>What's actually<br><span class="acc">exposed?</span></h1>
+  <p class="lede">Hosts, services and open findings in one view, ranked by severity, with what changed since the previous scan.</p>
+  <div class="visual">
+    <div class="label"><span>Hosts by exposure</span><span>lab data · 127.0.0.1</span></div>
+    <div class="shot" style="--w:775;--h:232;--x:236;--y:247;--s:1.2077">
+      <img src="../../screenshots/overview.png" alt="ReconFlow overview: open findings, severity counts, hosts by exposure">
+    </div>
+    <div class="label"><span>Changes since previous scan</span></div>
+    <div class="shot" style="--w:548;--h:120;--x:1028;--y:320;--s:1.708">
+      <img src="../../screenshots/overview.png" alt="Changes since previous scan: one new finding, one no longer detected">
+    </div>
+  </div>
+  <div class="foot"><span>github.com/LousyCake/ReconFlow-2.0</span><span class="dots"><i></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i></span></div>
+</section>
+
+<!-- 3 · Architecture -->
+<section class="slide" id="s3">
+  <div class="top"><span class="brand">Architecture</span><span>03 / 07</span></div>
+  <h1>How it's <span class="acc">built</span></h1>
+  <p class="lede">One TypeScript app with a Postgres job queue. All traffic to scan targets leaves through one network guard.</p>
+  <div class="visual" style="margin-top:36px">
+    <div class="flow">
+      <div class="node ext"><div class="t">Operator browser</div><div class="d">http://127.0.0.1 · session cookie + CSRF token</div></div>
+      <div class="arrow"></div>
+      <div class="node ctl"><div class="t">Fastify API + React UI</div><div class="d">Host allowlist · CSRF · scrypt auth · rate limits</div></div>
+      <div class="arrow"></div>
+      <div class="row">
+        <div class="node"><div class="t">Job queue</div><div class="d">SKIP LOCKED leases</div></div>
+        <div class="node"><div class="t">PostgreSQL 17</div><div class="d">or embedded PGlite</div></div>
+      </div>
+      <div class="arrow"></div>
+      <div class="node"><div class="t">Scan worker · scanning engine</div><div class="d">discovery → HTTP → TLS → ports · findings · redaction</div></div>
+      <div class="arrow"></div>
+      <div class="node ctl"><div class="t">Network guard</div><div class="d">scope · IP policy · pinned DNS · redirect checks</div></div>
+      <div class="arrow"></div>
+      <div class="row">
+        <div class="node ext"><div class="t">DNS</div><div class="d">resolvers</div></div>
+        <div class="node ext"><div class="t">crt.sh</div><div class="d">optional</div></div>
+        <div class="node ext" style="flex:1.6"><div class="t">Authorized targets</div><div class="d">declared scope only</div></div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>github.com/LousyCake/ReconFlow-2.0</span><span class="dots"><i></i><i></i><i class="on"></i><i></i><i></i><i></i><i></i></span></div>
+</section>
+
+<!-- 4 · Discovery -->
+<section class="slide" id="s4">
+  <div class="top"><span class="brand">Discovery</span><span>04 / 07</span></div>
+  <h1>Discovery without<br>the <span class="acc">noise</span></h1>
+  <p class="lede">Certificate Transparency plus a 74-name wordlist. Three random probes per zone detect wildcard DNS; matching guesses are discarded. In-scope CNAMEs are followed.</p>
+  <div class="visual">
+    <div class="label"><span>Asset inventory</span><span class="acc">5 verified hosts</span></div>
+    <div class="shot" style="--w:834;--h:216;--x:212;--y:115;--s:1.1223">
+      <img src="../../screenshots/assets.png" alt="Asset inventory with verified hosts and open ports">
+    </div>
+    <div class="label"><span>Scan notes</span><span class="acc">wildcard filtered</span></div>
+    <div class="shot" style="--w:436;--h:84;--x:1141;--y:648;--s:2.1468">
+      <img src="../../screenshots/scan-detail.png" alt="Scan note: wildcard DNS detected, guessed names matching the wildcard were discarded">
+    </div>
+  </div>
+  <div class="foot"><span>github.com/LousyCake/ReconFlow-2.0</span><span class="dots"><i></i><i></i><i></i><i class="on"></i><i></i><i></i><i></i></span></div>
+</section>
+
+<!-- 5 · Findings -->
+<section class="slide" id="s5">
+  <div class="top"><span class="brand">Findings</span><span>05 / 07</span></div>
+  <h1>Findings you<br>can <span class="acc">trust</span></h1>
+  <p class="lede">Exposure checks need a matching content signature, not just HTTP 200. For an exposed <code>.env</code>, only variable names are stored; other evidence is redacted.</p>
+  <div class="visual">
+    <div class="label"><span>Finding detail · evidence</span><span class="acc">values never stored</span></div>
+    <div class="shot" style="--w:554;--h:276;--x:1046;--y:128;--s:1.6895">
+      <img src="../../screenshots/findings.png" alt="Finding detail: .env exposed, evidence lists variable names only">
+    </div>
+    <div class="shot" style="--w:554;--h:84;--x:1046;--y:638;--s:1.6895">
+      <img src="../../screenshots/findings.png" alt="Detection method: GET /.env returned 200 and content matched the signature">
+    </div>
+  </div>
+  <div class="foot"><span>github.com/LousyCake/ReconFlow-2.0</span><span class="dots"><i></i><i></i><i></i><i></i><i class="on"></i><i></i><i></i></span></div>
+</section>
+
+<!-- 6 · Network guard + container -->
+<section class="slide" id="s6">
+  <div class="top"><span class="brand">Containment</span><span>06 / 07</span></div>
+  <h1>Containing the <span class="acc">scanner</span></h1>
+  <p class="lede">Every HTTP, TLS and TCP connection to a target passes the same guard. A failed check refuses it before anything is sent.</p>
+  <div class="visual" style="margin-top:36px;gap:0">
+    <div class="flow">
+      <div class="row" style="align-items:center"><div class="node ctl"><div class="t">1 · In declared scope?</div><div class="d">label-boundary match · exclusions · scheme + port</div></div><span class="chip" style="border-color:var(--bad);color:var(--bad);background:var(--bad-bg)">✕ refuse</span></div>
+      <div class="arrow" style="width:calc(100% - 160px)"></div>
+      <div class="node"><div class="t">2 · Resolve every A / AAAA record</div></div>
+      <div class="arrow" style="width:calc(100% - 160px)"></div>
+      <div class="row" style="align-items:center"><div class="node ctl"><div class="t">3 · Is every address allowed?</div><div class="d">private: opt-in lab allowlist<br>cloud metadata: never</div></div><span class="chip" style="border-color:var(--bad);color:var(--bad);background:var(--bad-bg)">✕ refuse</span></div>
+      <div class="arrow" style="width:calc(100% - 160px)"></div>
+      <div class="node"><div class="t">4 · Pin the validated IP</div><div class="d">no second DNS lookup: blocks DNS rebinding</div></div>
+      <div class="arrow" style="width:calc(100% - 160px)"></div>
+      <div class="row" style="align-items:center"><div class="node ctl"><div class="t">5 · Redirect? Re-validate it</div><div class="d">every hop from step 1 · max 5 hops</div></div><span class="chip" style="border-color:var(--bad);color:var(--bad);background:var(--bad-bg)">✕ refuse</span></div>
+    </div>
+    <div class="label" style="margin-top:28px"><span>Docker Compose</span></div>
+    <div class="chips" style="margin-top:16px">
+      <span class="chip">non-root</span><span class="chip">read-only rootfs</span><span class="chip">cap_drop: ALL</span><span class="chip">no-new-privileges</span><span class="chip">DB on internal network</span><span class="chip acc">UI on 127.0.0.1</span>
+    </div>
+  </div>
+  <div class="foot"><span>github.com/LousyCake/ReconFlow-2.0</span><span class="dots"><i></i><i></i><i></i><i></i><i></i><i class="on"></i><i></i></span></div>
+</section>
+
+<!-- 7 · Results -->
+<section class="slide" id="s7">
+  <div class="top"><span class="brand">Verification</span><span>07 / 07</span></div>
+  <h1>Tested, honest, <span class="acc">open</span></h1>
+  <div class="visual" style="margin-top:44px">
+    <div class="stats">
+      <div class="stat"><div class="v">245</div><div class="k">tests passing<br>Windows + Linux</div></div>
+      <div class="stat"><div class="v">CI ✓</div><div class="k">GitHub Actions on main<br>test · secrets · docker</div></div>
+      <div class="stat"><div class="v">14 / 14</div><div class="k">browser end-to-end<br>native + Docker</div></div>
+      <div class="stat"><div class="v">0</div><div class="k">axe accessibility<br>violations</div></div>
+      <div class="stat"><div class="v">0</div><div class="k">npm audit<br>vulnerabilities</div></div>
+      <div class="stat"><div class="v">clean</div><div class="k">gitleaks<br>full git history</div></div>
+    </div>
+    <div class="limits"><b>Limitations:</b> validated against local lab targets only. Shallow checks by design: no authenticated scanning, crawling or CVE matching. Single operator.</div>
+    <div style="margin-top:14px">
+      <div class="label" style="margin-bottom:16px;text-transform:none"><span>v0.1.0-rc.1 · MIT · authorized targets only</span></div>
+      <div class="url">github.com/LousyCake/ReconFlow-2.0</div>
+    </div>
+  </div>
+  <div class="foot"><span>Feedback welcome</span><span class="dots"><i></i><i></i><i></i><i></i><i></i><i></i><i class="on"></i></span></div>
+</section>
+</body>
+</html>

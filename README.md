@@ -629,7 +629,7 @@ Release candidate **v0.1.0-rc.1**. Results verified locally:
 
 | Check | Result |
 |---|---|
-| Unit and integration tests, Windows (Node 24) | **244 passed** (12 files) |
+| Unit and integration tests, Windows (Node 24) | **245 passed** (12 files) |
 | Same suite on Linux (`docker build --target test .`) | **all 12 test files passed** |
 | TypeScript typecheck (4 packages) | clean |
 | Production builds (UI bundle, server bundle, Docker image) | succeed |
