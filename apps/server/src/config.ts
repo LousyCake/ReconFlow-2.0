@@ -14,6 +14,14 @@ const EnvSchema = z.object({
   RECONFLOW_WEB_DIR: z.string().optional(),
   RECONFLOW_WORKER: bool("true"),
   RECONFLOW_SCRYPT_LOG2N: z.coerce.number().int().min(10).max(20).default(17),
+  /**
+   * Extra Host header names accepted besides loopback (comma-separated, e.g. "reconflow.lab.internal"),
+   * for use behind a reverse proxy. Protects against DNS-rebinding attacks on the UI/API.
+   */
+  RECONFLOW_ALLOWED_HOSTS: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean) : [])),
   /** Comma-separated resolver IPs (e.g. "1.1.1.1,9.9.9.9"). Default: the operating system's resolvers. */
   RECONFLOW_DNS_SERVERS: z
     .string()

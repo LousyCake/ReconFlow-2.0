@@ -55,6 +55,17 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   });
   await app.register(rateLimit, { max: 600, timeWindow: "1 minute" });
 
+  // DNS-rebinding defence: a hostile page can rebind its own domain to 127.0.0.1 and then talk to
+  // this server "same-origin". Only loopback names (any port) and explicitly configured hosts are served.
+  const allowedHosts = new Set(["127.0.0.1", "localhost", "[::1]", ...ctx.cfg.RECONFLOW_ALLOWED_HOSTS]);
+  app.addHook("onRequest", async (req, reply) => {
+    const raw = (req.headers.host ?? "").toLowerCase();
+    const name = raw.startsWith("[") ? raw.slice(0, raw.indexOf("]") + 1) : raw.split(":")[0];
+    if (!name || !allowedHosts.has(name)) {
+      return reply.code(421).send({ error: "host_not_allowed", message: "Unrecognized Host header. Add it to RECONFLOW_ALLOWED_HOSTS if this is intentional." });
+    }
+  });
+
   // Reject cross-origin state-changing requests (defence in depth alongside SameSite + CSRF token).
   app.addHook("onRequest", async (req, reply) => {
     if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return;

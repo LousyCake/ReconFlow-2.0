@@ -64,6 +64,18 @@ describe("authentication", () => {
     expect(wrong.statusCode).toBe(403);
   });
 
+  it.each(["attacker.example", "attacker.example:8787", "127.0.0.1.nip.io", "127.0.0.1.attacker.example:8787"])("rejects DNS-rebinding Host header %j", async (host) => {
+    const res = await t.app.inject({ method: "GET", url: "/api/auth/status", headers: { host } });
+    expect(res.statusCode).toBe(421);
+    const setup = await t.app.inject({ method: "POST", url: "/api/auth/setup", headers: { host }, payload: { username: "x", password: "y" } });
+    expect(setup.statusCode).toBe(421);
+  });
+
+  it.each(["127.0.0.1:8787", "localhost:8788", "[::1]:8787", "LOCALHOST"])("accepts loopback Host %j", async (host) => {
+    const res = await t.app.inject({ method: "GET", url: "/api/health", headers: { host } });
+    expect(res.statusCode).toBe(200);
+  });
+
   it("rejects cross-origin state-changing requests", async () => {
     const res = await t.app.inject({
       method: "POST",
