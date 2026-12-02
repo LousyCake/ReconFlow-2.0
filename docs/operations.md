@@ -15,6 +15,7 @@ All settings are environment variables (see `.env.example`).
 | `RECONFLOW_SECURE_COOKIES` | `false` | Set `true` behind HTTPS (also enables HSTS) |
 | `RECONFLOW_WORKER` | `true` | Run the scan worker in the API process |
 | `RECONFLOW_DNS_SERVERS` | OS resolvers | Comma-separated resolver IPs for discovery (e.g. `1.1.1.1,9.9.9.9`) |
+| `RECONFLOW_ALLOWED_HOSTS` | none | Extra `Host` names to serve besides loopback (comma-separated), only behind a reverse proxy. Requests with any other Host get 421 (DNS-rebinding protection) |
 | `LOG_LEVEL` | `info` | Structured JSON logs; cookies and CSRF headers are redacted |
 
 ## Running

@@ -1,0 +1,46 @@
+%% ReconFlow 2.0 - Scan lifecycle (as implemented in apps/server/src/{routes,queue,worker,scan})
+flowchart TD
+  scope["Scope created / edited<br/>root domains normalized · exclusions<br/>lab CIDRs (≥ /16 v4, ≥ /48 v6)<br/>authorization statement + confirmation"]
+  create["POST /api/scans<br/>scan + job inserted in one transaction"]
+  dup{"Active job for<br/>this scope?"}
+  reject["409 Conflict<br/>(duplicate prevented)"]
+  claim["Worker claims job<br/>SKIP LOCKED · 60 s lease<br/>heartbeat + cancel check every 2 s"]
+
+  subgraph stages["Scan stages (each optional stage follows the scan config)"]
+    direction TB
+    disc["1 · Discovery<br/>CT logs (optional) · DNS wordlist (optional)<br/>wildcard detection · A/AAAA/CNAME<br/>MX/NS/TXT on roots · SPF/DMARC"]
+    gate{"Every resolved address<br/>passes IP policy?"}
+    inventory["Inventoried only<br/>(not probed)"]
+    http["2 · HTTP (optional)<br/>headers · cookies · redirects · errors<br/>catch-all baseline · content-validated exposures<br/>fingerprinting"]
+    tls["3 · TLS (optional)<br/>expiry · trust · hostname · key · TLS 1.0/1.1"]
+    ports["4 · TCP ports (optional)<br/>≤ 100 ports · passive banners"]
+  end
+
+  persist["Persist as results arrive<br/>assets: unique per scope + kind + value<br/>findings: key = sha256(check, asset, location)<br/>regressions reopened · triage preserved"]
+  finalize["Finalize<br/>auto-resolve findings of modules that ran,<br/>on assets this scan covered<br/>stats · severity counts · exposure score"]
+  completed(["completed"])
+
+  err{"Error?"}
+  retry["Requeue with backoff<br/>(max 2 attempts)"]
+  failed(["failed"])
+  cancel(["cancelled"])
+  crash["Process died:<br/>lease expires → recovered"]
+
+  scope --> create --> dup
+  dup -->|yes| reject
+  dup -->|no| claim --> disc --> gate
+  gate -->|no| inventory
+  gate -->|yes| http --> tls --> ports --> persist --> finalize --> completed
+  disc -.-> persist
+  claim -.->|operator cancels| cancel
+  stages -.-> err
+  err -->|attempts left| retry --> claim
+  err -->|exhausted| failed
+  crash -.-> claim
+
+  classDef control fill:#0f2a25,stroke:#35d0b0,color:#e7e9ec
+  classDef bad fill:#2a1416,stroke:#ff6b6b,color:#e7e9ec
+  classDef done fill:#12261f,stroke:#35d0b0,color:#e7e9ec
+  class dup,gate control
+  class reject,failed,cancel bad
+  class completed done

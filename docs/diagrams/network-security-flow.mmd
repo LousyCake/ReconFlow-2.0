@@ -1,0 +1,44 @@
+%% ReconFlow 2.0 - Outbound request guard (packages/core/src/net: safeFetch, resolveAndValidate, checkAddress)
+%% TLS inspection and TCP probes use the same scope check, resolution and pinned address.
+flowchart TD
+  start(["Scanner wants to contact a URL"])
+  scheme{"Scheme http/https,<br/>no user:pass@,<br/>port in scope?"}
+  literal{"Host is an<br/>IP literal?"}
+  allow{"Inside an operator-<br/>allowlisted CIDR?"}
+  scopechk{"Hostname valid and in scope?<br/>label-boundary match · not excluded<br/>no special-use TLD"}
+  resolve["Resolve all A / AAAA records"]
+  policy{"Every address allowed?<br/>IPv4-in-IPv6 unwrapped<br/>(mapped · NAT64 · 6to4)"}
+  pin["Pin the validated address<br/>custom lookup returns it:<br/>no second DNS query"]
+  connect["Connect to pinned IP<br/>TLS SNI + cert check use hostname<br/>timeout · body cap (16-64 KiB)"]
+  redirect{"3xx redirect?"}
+  hops{"≤ 5 hops?"}
+  done(["Response returned<br/>(truncated, redaction applied downstream)"])
+  refuse(["Refused · GuardError<br/>nothing sent"])
+
+  harddeny["Hard deny (never allowed)<br/>169.254.0.0/16 incl. cloud metadata<br/>fd00:ec2::254 · 0.0.0.0/8 · multicast · reserved"]
+  softdeny["Default deny (allowlist possible)<br/>RFC 1918 · loopback · CGNAT · ULA<br/>documentation · benchmarking ranges"]
+
+  start --> scheme
+  scheme -->|no| refuse
+  scheme -->|yes| literal
+  literal -->|yes| allow
+  allow -->|no| refuse
+  allow -->|yes| pin
+  literal -->|no| scopechk
+  scopechk -->|no| refuse
+  scopechk -->|yes| resolve --> policy
+  policy -->|any blocked| refuse
+  policy -->|all allowed| pin --> connect --> redirect
+  redirect -->|no| done
+  redirect -->|yes| hops
+  hops -->|no| refuse
+  hops -->|"yes: re-validate Location"| scheme
+  policy -.- harddeny
+  policy -.- softdeny
+
+  classDef control fill:#0f2a25,stroke:#35d0b0,color:#e7e9ec
+  classDef bad fill:#2a1416,stroke:#ff6b6b,color:#e7e9ec
+  classDef note fill:#1c2128,stroke:#8d95a1,color:#b3b9c2
+  class scheme,literal,allow,scopechk,policy,redirect,hops control
+  class refuse bad
+  class harddeny,softdeny note

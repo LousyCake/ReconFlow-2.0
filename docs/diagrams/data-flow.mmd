@@ -1,0 +1,47 @@
+%% ReconFlow 2.0 - Data flow and trust boundaries
+flowchart LR
+  subgraph tb_operator["Trust boundary: operator (authenticated)"]
+    in_auth["Credentials"]
+    in_scope["Scope + authorization statement"]
+    in_scan["Scan configuration"]
+    in_triage["Triage status + justification"]
+  end
+
+  subgraph tb_untrusted["Trust boundary: untrusted network data"]
+    ext["DNS answers · HTTP responses<br/>certificates · service banners<br/>CT log entries"]
+  end
+
+  subgraph app["ReconFlow"]
+    validate["Validation<br/>zod schemas · parseDomain<br/>CIDR / port limits"]
+    engine["Scanning engine<br/>via network guard"]
+    redact["Evidence minimization<br/>body caps · excerpt() · redactSecrets()<br/>.env: variable names only"]
+    stores[("Database<br/>users (scrypt) · sessions (sha256)<br/>scopes · scans · jobs<br/>assets · findings · audit_log · settings")]
+    render["UI views<br/>React escaping · CSP script-src 'self'"]
+    rep["Reports<br/>JSON · PDF · CSV (formula-neutralized)"]
+    logs["Structured logs (stdout)<br/>cookies · CSRF header redacted"]
+  end
+
+  out_reports["Exported reports<br/>(audit-logged)"]
+  out_backup["Backups<br/>pg_dump / PGlite tar.gz<br/>contain password hashes: treat as secrets"]
+
+  in_auth --> validate
+  in_scope --> validate
+  in_scan --> validate
+  in_triage --> validate
+  validate --> stores
+  validate -->|"security events"| stores
+  stores -->|"scan jobs"| engine
+  ext --> engine --> redact --> stores
+  stores --> render
+  stores --> rep --> out_reports
+  stores --> out_backup
+  app -.-> logs
+
+  classDef ext fill:#1b1f27,stroke:#6b7380,color:#e7e9ec
+  classDef control fill:#0f2a25,stroke:#35d0b0,color:#e7e9ec
+  classDef store fill:#1c2128,stroke:#8d95a1,color:#e7e9ec
+  classDef sensitive fill:#2a2214,stroke:#efc950,color:#e7e9ec
+  class ext ext
+  class validate,redact control
+  class stores store
+  class out_backup sensitive

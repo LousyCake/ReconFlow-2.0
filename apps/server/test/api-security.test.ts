@@ -101,6 +101,14 @@ describe("authentication", () => {
     expect(codes).toContain(429);
   });
 
+  it("does not count static UI requests against the API rate limit", async () => {
+    const fresh = await createTestApp();
+    for (let i = 0; i < 650; i++) await fresh.app.inject({ method: "GET", url: `/assets/app-${i}.js` });
+    expect((await fresh.app.inject({ method: "GET", url: "/api/health" })).statusCode).toBe(200);
+    await fresh.app.close();
+    await fresh.handle.close();
+  });
+
   it("never writes passwords to the audit log", async () => {
     const rows = await t.handle.db.select().from(auditLog);
     expect(JSON.stringify(rows)).not.toMatch(/passphrase|wrong-password|nope-nope/);

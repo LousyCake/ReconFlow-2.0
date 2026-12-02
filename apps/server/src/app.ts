@@ -53,7 +53,9 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     crossOriginEmbedderPolicy: false,
     hsts: ctx.cfg.RECONFLOW_SECURE_COOKIES,
   });
-  await app.register(rateLimit, { max: 600, timeWindow: "1 minute" });
+  // API-only budget: static UI files (HTML, JS, fonts) are public and must not consume it, otherwise a few
+  // open tabs (all behind one NAT address under Docker) can lock the UI out. Auth routes set stricter limits.
+  await app.register(rateLimit, { max: 600, timeWindow: "1 minute", allowList: (req) => !req.url.startsWith("/api/") });
 
   // DNS-rebinding defence: a hostile page can rebind its own domain to 127.0.0.1 and then talk to
   // this server "same-origin". Only loopback names (any port) and explicitly configured hosts are served.

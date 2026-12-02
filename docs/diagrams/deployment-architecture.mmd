@@ -1,0 +1,50 @@
+%% ReconFlow 2.0 - Deployment options (docker-compose.yml, Dockerfile, apps/server/src/config.ts)
+flowchart LR
+  browser(["Operator browser<br/>on the same machine"])
+  lan(["Other LAN hosts"])
+  internet(["Internet<br/>authorized targets · DNS · crt.sh"])
+
+  subgraph native["Option A · Native (Windows / Linux / macOS)"]
+    direction TB
+    nproc["Node.js process<br/>API + UI + worker<br/>binds 127.0.0.1:8787"]
+    pglite[("Embedded PGlite<br/>apps/server/data/pglite")]
+    nlock["reconflow.lock<br/>host + pid · heartbeat"]
+    ncli["Backup CLI<br/>→ .tar.gz (mode 0600)"]
+    nproc --> pglite
+    nproc --- nlock
+    ncli -.->|"refused while lock held"| pglite
+  end
+
+  subgraph compose["Option B · Docker Compose"]
+    direction TB
+    pub["Published port<br/>127.0.0.1:RECONFLOW_PORT → 8787"]
+    subgraph egressnet["network: egress (bridge)"]
+      app["app container · reconflow:local<br/>attached to egress + backend<br/>user node · read-only rootfs<br/>cap_drop ALL · no-new-privileges<br/>1 GiB · 2 CPU · 256 pids"]
+    end
+    subgraph backendnet["network: backend (internal: no internet)"]
+      db[("db container · postgres:17.6<br/>no published port · 512 MiB")]
+    end
+    vol[("volume reconflow_db-data<br/>kept by compose down")]
+    envf["./.env (git-ignored)<br/>POSTGRES_PASSWORD"]
+    pub --> app
+    app -->|"DATABASE_URL"| db
+    db --> vol
+    envf -.->|compose interpolation| db
+    envf -.-> app
+  end
+
+  browser -->|http://127.0.0.1:8787| nproc
+  browser -->|http://127.0.0.1:8787 or chosen port| pub
+  lan -. "not reachable<br/>(loopback only)" .-x pub
+  lan -. "not reachable" .-x nproc
+  nproc -->|guarded egress| internet
+  app -->|guarded egress| internet
+
+  classDef ext fill:#1b1f27,stroke:#6b7380,color:#e7e9ec
+  classDef control fill:#0f2a25,stroke:#35d0b0,color:#e7e9ec
+  classDef store fill:#1c2128,stroke:#8d95a1,color:#e7e9ec
+  classDef bad fill:#2a1416,stroke:#ff6b6b,color:#e7e9ec
+  class browser,internet ext
+  class lan bad
+  class pub,nlock control
+  class pglite,db,vol store

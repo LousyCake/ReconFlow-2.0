@@ -1,0 +1,54 @@
+%% ReconFlow 2.0 - System architecture (implemented components only; dashed = optional)
+flowchart TB
+  operator(["Operator browser"])
+
+  subgraph proc["ReconFlow process · Node.js 22 · one process"]
+    direction TB
+    subgraph edge["apps/server · Fastify API"]
+      direction LR
+      guard_http["Host allowlist · CSP<br/>Origin check · rate limit"]
+      auth["Auth · scrypt passwords<br/>hashed sessions · CSRF"]
+      routes["Owner-scoped routes<br/>scopes · scans · assets<br/>findings · audit · settings"]
+      reports["Reports<br/>JSON · CSV · PDF"]
+      ui["apps/web · React SPA<br/>(static files)"]
+    end
+    subgraph worker["Scan worker · in-process"]
+      direction LR
+      queue["Job queue<br/>SKIP LOCKED · 60 s leases<br/>retries · recovery"]
+      runner["Scan runner<br/>discovery → HTTP → TLS → ports"]
+    end
+    subgraph core["packages/core · scanning engine"]
+      direction LR
+      engines["Discovery · HTTP probe<br/>exposure checks · fingerprinting<br/>TLS inspection · TCP probe<br/>findings model · redaction"]
+      netguard{{"Network guard<br/>scope · IP policy<br/>pinned DNS · redirect checks"}}
+    end
+  end
+
+  db[("PostgreSQL 17 (Docker) or embedded PGlite (native)<br/>packages/db · Drizzle migrations")]
+
+  subgraph external["External network (untrusted)"]
+    direction LR
+    dns["DNS resolvers"]
+    crt["crt.sh · CT logs"]
+    targets["Authorized targets<br/>declared scope only"]
+  end
+
+  operator -->|"http://127.0.0.1 · cookie + CSRF token"| guard_http
+  guard_http --> auth --> routes
+  guard_http -.->|serves| ui
+  routes --> reports
+  routes -->|enqueue| queue
+  routes <-->|read / write| db
+  queue <-->|claim · heartbeat| db
+  queue --> runner --> engines --> netguard
+  runner -->|assets · findings · progress| db
+  netguard --> dns
+  netguard -.->|optional| crt
+  netguard -->|"HTTP · TLS · TCP to validated IPs"| targets
+
+  classDef ext fill:#1b1f27,stroke:#6b7380,color:#e7e9ec
+  classDef control fill:#0f2a25,stroke:#35d0b0,color:#e7e9ec
+  classDef store fill:#1c2128,stroke:#8d95a1,color:#e7e9ec
+  class operator,dns,crt,targets ext
+  class guard_http,auth,netguard control
+  class db store
