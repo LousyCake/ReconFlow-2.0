@@ -21,8 +21,9 @@ let tlsPort: number;
 let sshPort: number;
 
 beforeAll(async () => {
-  const pems = selfsigned.generate([{ name: "commonName", value: "app.lab.example.com" }], {
-    days: 10,
+  // selfsigned 5: generate() is async and validity is set with notAfterDate (10 days keeps the cert "expiring soon").
+  const pems = await selfsigned.generate([{ name: "commonName", value: "app.lab.example.com" }], {
+    notAfterDate: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000),
     keySize: 2048,
     algorithm: "sha256",
     extensions: [{ name: "subjectAltName", altNames: [{ type: 2, value: "app.lab.example.com" }] }],

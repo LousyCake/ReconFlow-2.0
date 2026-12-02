@@ -8,6 +8,12 @@ updates:
     groups:
       dev-dependencies:
         dependency-type: development
+    ignore:
+      # @types/node must match the oldest supported runtime (engines: node >=22.12; CI and Docker use 22).
+      # Newer majors type-check APIs that Node 22 lacks. Minor and patch updates still flow.
+      # Lift this when the minimum Node version is raised.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
